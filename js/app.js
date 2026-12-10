@@ -177,12 +177,14 @@ const relPath = it => [...it.parts, it.name].join('/'); // ruta dentro de la car
 const itKey = it => [it.src ? it.src.label : '', ...(it.origParts || it.parts), it.origName || it.name].join('/'); // 1.4.37: clave estable de la foto (cámara + carpeta y nombre originales): no cambia al moverla
 const pathOf = it => (it.src ? it.src.label + '/' : '') + relPath(it); // estación/ruta (única en todo el proyecto)
 const srcOf = it => (it.src ? it.src.label : '') + '|' + (it.origParts || it.parts).join('/'); // carpeta de origen (cámara)
-/* 1.4.58: una carpeta con subcarpetas <MES>/<Estación> (p. ej. 2025/ABRIL/E3) se reparte en estaciones y meses; se apaga en Ajustes → Galería */
+/* 1.4.58: una carpeta con subcarpetas <MES>/<Estación> o <Estación>/<MES> (p. ej. 2025/ABRIL/E3 o 2025/E3/ABRIL) se reparte en estaciones y meses; se apaga en Ajustes → Galería */
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const mesC = new Map(), mesIdx = n => { if (!mesC.has(n)) mesC.set(n, MESES.indexOf(norm(n).trim().replace('setiembre', 'septiembre'))); return mesC.get(n); }; // con caché: station() se llama miles de veces
 const inMes = it => S.f.mes < 0 || (subOf(it) || {}).mes === S.f.mes, inF = it => (!S.f.src || station(it) === S.f.src) && inMes(it);
 const subOf = it => { if (!S.mesest || !it.src) return null; const p = it.origParts || it.parts; // origParts: las clasificadas recuerdan su mes y estación
-  return p.length > 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: p[1] } : null; };
+  if (p.length > 1 && mesIdx(p[0]) >= 0) return { mes: mesIdx(p[0]), est: p[1] }; // MES/Estación
+  if (p.length > 1 && mesIdx(p[1]) >= 0) return { mes: mesIdx(p[1]), est: p[0] }; // Estación/MES
+  return p.length === 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: it.src.pair || it.src.label } : null; }; // la carpeta agregada es la estación y dentro están los meses
 const station = it => { const u = subOf(it); return u ? u.est : it.src ? (it.src.pair || it.src.label) : '(sin estación)'; }; // cada carpeta agregada es una estación (o la mitad de un par de cámaras)
 const camOf = it => { const u = subOf(it); return it.src ? it.src.label + (u ? '/' + u.est : '') : ''; }; // la cámara (carpeta) de la foto
 const catsTxt = it => S.blind ? (it.bl ? 'a ciegas: ' + it.bl : 'sin respuesta a ciegas') : (allCats(it).join(' + ') || 'pendiente'); // en la revisión a ciegas no se muestra la clasificación
