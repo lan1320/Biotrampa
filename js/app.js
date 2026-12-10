@@ -63,8 +63,8 @@ const NE_LIST = [['Venado cola blanca', 'Odocoileus virginianus'], ['Pecarí de 
 const ls = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 GH = ls('bt_gh', 'Fantasmas');
-const S = { srcs: [], pending: [], proj: null, mapCfg: null, stations: {}, presets: ls('bt_presets', []), revMode: false, rate: [], empty: null, ro: false, busy: false, items: [], view: [], sig: null, cur: null, act: null, multi: new Set(), cats: ls('bt_cats', DEF), keys: ls('bt_keys', {}), sci: Object.assign({}, SCI, ls('bt_sci', {})), offsets: {},
-  f: { q: '', st: 'all', cat: 'all', dn: 'all', moon: 'all', src: null }, reg: {}, hist: [], redo: [], groups: new Map(), sort: ls('bt_sort', 'date'), burst: ls('bt_burst', 10),
+const S = { mesest: ls('bt_mesest', true), srcs: [], pending: [], proj: null, mapCfg: null, stations: {}, presets: ls('bt_presets', []), revMode: false, rate: [], empty: null, ro: false, busy: false, items: [], view: [], sig: null, cur: null, act: null, multi: new Set(), cats: ls('bt_cats', DEF), keys: ls('bt_keys', {}), sci: Object.assign({}, SCI, ls('bt_sci', {})), offsets: {},
+  f: { q: '', st: 'all', cat: 'all', dn: 'all', moon: 'all', src: null, mes: -1 }, reg: {}, hist: [], redo: [], groups: new Map(), sort: ls('bt_sort', 'date'), burst: ls('bt_burst', 10),
   spSort: ls('bt_spsort', 'keys'), created: ls('bt_created', {}), used: ls('bt_used', {}), split: new Set(ls('bt_split', [])), vkeep: ls('bt_vkeep', {}), kf: null, fsci: ls('bt_fsci', {}) }; // fsci (1.4.24): especies cuya carpeta usa el nombre científico
 const folder = c => c.trim().replace(/[\\/:*?"<>|.]/g, '').replace(/\s+/g, '_');
 const catDir = c => folder(S.fsci[c] && S.sci[c] ? S.sci[c] : c); // carpeta de la especie: nombre común o científico (1.4.24)
@@ -177,8 +177,14 @@ const relPath = it => [...it.parts, it.name].join('/'); // ruta dentro de la car
 const itKey = it => [it.src ? it.src.label : '', ...(it.origParts || it.parts), it.origName || it.name].join('/'); // 1.4.37: clave estable de la foto (cámara + carpeta y nombre originales): no cambia al moverla
 const pathOf = it => (it.src ? it.src.label + '/' : '') + relPath(it); // estación/ruta (única en todo el proyecto)
 const srcOf = it => (it.src ? it.src.label : '') + '|' + (it.origParts || it.parts).join('/'); // carpeta de origen (cámara)
-const station = it => it.src ? (it.src.pair || it.src.label) : '(sin estación)'; // cada carpeta agregada es una estación (o la mitad de un par de cámaras)
-const camOf = it => it.src ? it.src.label : ''; // la cámara (carpeta) de la foto
+/* 1.4.58: una carpeta con subcarpetas <MES>/<Estación> (p. ej. 2025/ABRIL/E3) se reparte en estaciones y meses; se apaga en Ajustes → Galería */
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesC = new Map(), mesIdx = n => { if (!mesC.has(n)) mesC.set(n, MESES.indexOf(norm(n).trim().replace('setiembre', 'septiembre'))); return mesC.get(n); }; // con caché: station() se llama miles de veces
+const inMes = it => S.f.mes < 0 || (subOf(it) || {}).mes === S.f.mes, inF = it => (!S.f.src || station(it) === S.f.src) && inMes(it);
+const subOf = it => { if (!S.mesest || !it.src) return null; const p = it.origParts || it.parts; // origParts: las clasificadas recuerdan su mes y estación
+  return p.length > 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: p[1] } : null; };
+const station = it => { const u = subOf(it); return u ? u.est : it.src ? (it.src.pair || it.src.label) : '(sin estación)'; }; // cada carpeta agregada es una estación (o la mitad de un par de cámaras)
+const camOf = it => { const u = subOf(it); return it.src ? it.src.label + (u ? '/' + u.est : '') : ''; }; // la cámara (carpeta) de la foto
 const catsTxt = it => S.blind ? (it.bl ? 'a ciegas: ' + it.bl : 'sin respuesta a ciegas') : (allCats(it).join(' + ') || 'pendiente'); // en la revisión a ciegas no se muestra la clasificación
 const allCats = it => it.cat ? [it.cat, ...(it.extras || []).map(x => x.cat)] : [];
 const hasCat = (it, c) => it.cat === c || (it.extras || []).some(x => x.cat === c);
@@ -337,7 +343,7 @@ function buildGroups() {
 }
 const groupOf = it => S.groups.get(it) || [it];
 // Ráfagas separadas a mano: la foto marcada empieza una ráfaga nueva (clave estable aunque la foto se mueva al clasificarla)
-const skey = it => camOf(it) + '|' + (it.origName || it.name);
+const skey = it => (it.src ? it.src.label : '') + '|' + (it.origName || it.name);
 function splitBurst(items) { items.forEach(i => S.split.add(skey(i))); sv('bt_split', [...S.split]); S.sig = null; applyFilters(); }
 
 /* ---------- Teclas de especie: 1-9 para las primeras nueve, letras para las demás ---------- */
@@ -434,7 +440,7 @@ async function loadSrcReg(src) {
   let st = j.estacion || null, off = j.hora || 0; // versiones anteriores: datos por subcarpeta; si solo había una, se adopta
   if (!st && j.stations) { const v = Object.values(j.stations); if (v.length === 1) st = v[0]; }
   if (!off && j.offsets) { const v = Object.values(j.offsets); if (v.length === 1) off = v[0]; }
-  src._st = st; src._off = off; if (j.mapa && !S.mapCfg) S.mapCfg = { b: j.mapa.b || null, m: j.mapa.m || {} };
+  src._st = st; src._off = off; src._sub = j.sub || {}; if (j.mapa && !S.mapCfg) S.mapCfg = { b: j.mapa.b || null, m: j.mapa.m || {} };
   if (j.sci) { Object.assign(S.sci, j.sci); sv('bt_sci', S.sci); }
   if (j.par) src.pair = String(j.par); // cámara en par: comparte estación con otra carpeta
 }
@@ -470,10 +476,12 @@ async function writeReg(src) {
   if (!src.h || !src.h.getFileHandle) return;
   const files = {}; for (const it of S.items) { if (it.src !== src) continue; const e = regEntry(it); if (e) files[relPath(it)] = e; }
   const sci = {}; for (const c of [GH, ...S.cats]) if (S.sci[c]) sci[c] = S.sci[c];
-  const st = S.stations[src.pair || src.label], off = S.offsets[src.label] || 0;
+  const st = S.stations[src.pair || src.label], off = S.offsets[src.label] || 0, sub = {}; // 1.4.58: sub = datos y hora de las estaciones de sus subcarpetas
+  for (const it of S.items) { const u = it.src === src && subOf(it); if (!u || sub[u.est]) continue; const d = S.stations[u.est], h = S.offsets[camOf(it)];
+    if (d || h) sub[u.est] = { estacion: d || null, hora: h || 0 }; }
   if (!Object.keys(files).length && !st && !off && !src.pair && src.label === src.name && !src.regExists) return;
   try {
-    const data = JSON.stringify({ version: 3, nota: 'Registro de BioTrampa de esta estación: nombre, datos de la estación, corrección de hora y, por foto, origen, especies adicionales, datos de la observación y marcas de revisión. No lo borres.', nombre: src.label, carpeta: src.name, par: src.pair || null, estacion: st || null, hora: off, sci, files }, null, 1);
+    const data = JSON.stringify({ version: 3, nota: 'Registro de BioTrampa de esta estación: nombre, datos de la estación, corrección de hora y, por foto, origen, especies adicionales, datos de la observación y marcas de revisión. No lo borres.', nombre: src.label, carpeta: src.name, par: src.pair || null, estacion: st || null, hora: off, sub, sci, files }, null, 1);
     if (src.regExists && data === src.regLast) return; // sin cambios en esta estación: no se reescribe (con muchas estaciones, cada clic escribía todos los registros)
     // Chrome escribe en un archivo aparte y lo cambia al cerrar, así que un registro que ya existe nunca queda a medias.
     // Pero crear uno nuevo deja un archivo vacío hasta terminar: la primera vez se escribe en .tmp y luego se renombra.
@@ -590,6 +598,7 @@ async function loadSource(h) { // lee una carpeta como estación y suma sus foto
     throw e; } // sin fotos huérfanas si falla a la mitad
   if (src._st) S.stations[src.pair || src.label] = src._st;
   if (src._off) S.offsets[src.label] = src._off;
+  for (const [e, v] of Object.entries(src._sub || {})) { if (v.estacion) S.stations[e] = v.estacion; if (v.hora) S.offsets[src.label + '/' + e] = v.hora; } delete src._sub; // se guardan aunque el reconocimiento esté apagado
   delete src._st;
   delete src._off; // 1.4.37: después de leer (si falla, no queda una estación fantasma)
   attachCopies(src); S.srcs.push(src); writeLock(src);
@@ -1149,7 +1158,7 @@ function applyFilters(changed) { // changed: fotos que cambiaron (solo se actual
   S.view = S.items.filter(it => (!ql || searchText(it).includes(ql))
     && (st === 'all' || (st === 'pending' ? !it.cat : st === 'done' ? !!it.cat : st === 'rev' ? it.rev : st === 'unver' ? (!!it.cat && !it.ver) : st === 'susp' ? suspect(it) : st === 'empty' ? !!(S.empty && S.empty.has(it) && !it.cat) : true))
     && (cat === 'all' || (cat === '__pending' ? !it.cat : cat === '__done' ? !!it.cat : hasCat(it, cat)))
-    && (dn === 'all' || period(it) === dn) && (moon === 'all' || moonCls(it) === moon) && (!src || station(it) === src));
+    && (dn === 'all' || period(it) === dn) && (moon === 'all' || moonCls(it) === moon) && inF(it));
   // siempre agrupadas por estación
   if (S.sort === 'date' || S.burst) S.view.sort((a, b) => { const sa = station(a), sb = station(b);
     if (sa !== sb) return sa.localeCompare(sb);
@@ -1165,7 +1174,8 @@ function applyFilters(changed) { // changed: fotos que cambiaron (solo se actual
 /* Encabezado de la galería: estación (o proyecto), número de fotos y fechas */
 function updTitle() {
   const cl = S.f.cat === '__pending' ? 'Pendientes' : S.f.cat === '__done' ? 'Clasificadas' : S.f.cat !== 'all' ? S.f.cat : '';
-  $('#vtitle').textContent = S.f.src || (S.srcs.length === 1 ? station(S.items[0] || { src: S.srcs[0] }) : S.srcs.length ? 'Todas las estaciones' : projName());
+  const mn = S.f.mes >= 0 ? MESES[S.f.mes][0].toUpperCase() + MESES[S.f.mes].slice(1) : '';
+  $('#vtitle').textContent = [mn, S.f.src].filter(Boolean).join(' · ') || (S.stCount && S.stCount.size === 1 ? [...S.stCount.keys()][0] : S.srcs.length === 1 ? S.srcs[0].pair || S.srcs[0].label : S.srcs.length ? 'Todas las estaciones' : projName());
   let a = Infinity, b = -Infinity; for (const it of S.view) if (goodTs(it)) { const x = fixTs(it); if (x < a) a = x; if (x > b) b = x; }
   const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], d1 = new Date(a), d2 = new Date(b), sy = d1.getFullYear() === d2.getFullYear();
   const range = a <= b ? `${d1.getDate()} ${M[d1.getMonth()]}${sy ? '' : ' ' + d1.getFullYear()} – ${d2.getDate()} ${M[d2.getMonth()]} ${d2.getFullYear()}` : '';
@@ -1174,7 +1184,7 @@ function updTitle() {
 /* Pestañas de filtro (Todas, Pendientes, Clasificadas, Marcadas, Probablemente vacías) con su número de fotos */
 const FT = { all: () => true, pending: i => !i.cat, done: i => !!i.cat, rev: i => i.rev, empty: i => !!(S.empty && S.empty.has(i) && !i.cat) };
 function renderChips() {
-  const base = S.f.src ? S.items.filter(i => station(i) === S.f.src) : S.items;
+  const base = S.items.filter(inF);
   $('#ftabs').querySelectorAll('button[data-st]').forEach(b => { const k = b.dataset.st, on = S.f.st === k;
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
@@ -1434,12 +1444,12 @@ $('#bakrem').onchange = e => { sv('bt_bakrem', e.target.value);
 function renderSide() {
   // conteos de especies y estaciones en una sola pasada (rápido con miles de fotos)
   S.counts = new Map(); S.stCount = new Map();
-  for (const it of S.items) { const st = station(it), v = S.stCount.get(st) || [0, 0]; v[1]++; if (it.cat) v[0]++; S.stCount.set(st, v);
+  for (const it of S.items) { if (!inMes(it)) continue; const st = station(it), v = S.stCount.get(st) || [0, 0]; v[1]++; if (it.cat) v[0]++; S.stCount.set(st, v);
     if (!S.f.src || st === S.f.src) for (const c of allCats(it)) S.counts.set(c, (S.counts.get(c) || 0) + 1); } // con una estación elegida, las especies y el avance son de esa estación
   const box = $('#cats'); box.textContent = '';
   [...sortedCats(), GH].forEach(c => box.appendChild(catBtn(c))); // Fantasmas al final: no es una especie
   $('#sortlbl').textContent = S.spSort === 'keys' ? '' : SPSORT[S.spSort];
-  const base = S.f.src ? S.items.filter(i => station(i) === S.f.src) : S.items, done = base.filter(i => i.cat).length, n = base.length;
+  const base = S.items.filter(inF), done = base.filter(i => i.cat).length, n = base.length;
   $('#bar').style.width = n ? (done / n * 100) + '%' : '0';
   $('.progl span').textContent = S.f.src ? 'Avance de la estación' : 'Avance del proyecto';
   $('#progtxt').textContent = n ? `${fmtN(done)} de ${fmtN(n)}` : '';
@@ -1500,7 +1510,11 @@ function spImpMenu(btn) { const old = swapMenu(1), m = menuAt(btn, [['Volver'], 
   richMenu(m, [['chevL', '', 0, () => spListMenu(btn, 1)], ['sheet', 'Exportada por BioTrampa'], ['paw', `Fauna del noreste de México · ${NE_LIST.length} especies`]]);
   place(m, old); }
 function renderStations() { // avance por estación (primer nivel de carpetas)
-  const m = S.stCount;
+  const m = S.stCount, mc = new Map(); // 1.4.58: meses (de las subcarpetas) con [clasificadas, total]
+  for (const it of S.items) { const u = subOf(it); if (!u) continue; const v = mc.get(u.mes) || [0, 0]; v[1]++; if (it.cat) v[0]++; mc.set(u.mes, v); }
+  if (S.f.mes >= 0 && !mc.has(S.f.mes)) S.f.mes = -1;
+  $('#meses').hidden = !mc.size; $('#meses').innerHTML = [...mc].sort((a, b) => a[0] - b[0]).map(([i, [d, t]]) =>
+    `<button class="${i === S.f.mes ? 'on' : ''}${d < t ? ' pend' : ''}" data-mes="${i}" title="${MESES[i]}: ${d} de ${t} clasificadas · otro clic: todo el año">${MESES[i].slice(0, 3)}</button>`).join('');
   const box = $('#stations'); box.textContent = '';
   for (const [s, [d, t]] of [...m].sort((a, b) => a[0].localeCompare(b[0]))) {
     const b = document.createElement('button'); b.className = 'stn' + (S.f.src === s ? ' on' : ''); b.dataset.src = s;
@@ -1519,6 +1533,8 @@ $('#stations').onclick = e => { const b = e.target.closest('.stn');
   S.f.src = S.f.src === b.dataset.src ? null : b.dataset.src;
   applyFilters();
   $('#gal').scrollTop = 0; };
+$('#meses').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (!$('#lb').hidden) closeLb();
+  S.f.mes = S.f.mes === +b.dataset.mes ? -1 : +b.dataset.mes; applyFilters(); $('#gal').scrollTop = 0; };
 $('#stations').oncontextmenu = e => { const b = e.target.closest('.stn'); if (!b) return; e.preventDefault(); openStation(b.dataset.src); };
 $('aside').onclick = e => {
   const d = e.target.closest('.dots'); if (d) { e.stopPropagation(); catMenu(d, d.closest('.cat').dataset.cat); return; }
@@ -1746,6 +1762,7 @@ function setSec(id) { if (id) sv('bt_setsec', id);
   document.querySelectorAll('#setside [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === cur)); } // 1.4.24: Ajustes con barra lateral, una sección a la vez
 document.querySelectorAll('#setside [data-sec]').forEach(b => b.onclick = () => setSec(b.dataset.sec)); setSec();
 // Ajustes que se guardan en este navegador; "Restablecer" vuelve a los valores de fábrica (no toca fotos, especies ni proyectos)
+$('#mesest').checked = S.mesest; $('#mesest').onchange = e => { sv('bt_mesest', S.mesest = e.target.checked); S.f.mes = -1; S.f.src = null; applyFilters(); };
 $('#autost').checked = ls('bt_autost', true); $('#autost').onchange = e => sv('bt_autost', e.target.checked);
 // 1.4.24: botones de segmento en Ajustes (velocidad de ráfagas y tema)
 const segSet = (id, v) => $('#' + id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v)));

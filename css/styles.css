@@ -93,6 +93,12 @@ h2.fold small{font-size:12px;font-weight:400;color:var(--fa)}h2.fold .ic{width:1
 .cat:hover,.stn:hover{background:var(--ac2)}
 .cat.on,.stn.on{background:var(--act);font-weight:500}
 .cat kbd{flex:none;width:18px;min-width:0;height:auto;padding:0;border:0;background:none;font-size:11px;line-height:1;color:var(--fa)}
+/* 1.4.58: meses de las subcarpetas, arriba de las estaciones; el punto indica que aún hay pendientes */
+#meses{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin:0 0 10px}
+#meses button{position:relative;border:0;background:none;padding:5px 0;font-size:13px;text-transform:capitalize;color:var(--mu)}
+#meses button:hover{background:var(--ac2);color:var(--tx)}
+#meses button.on{background:var(--act);color:var(--ac);font-weight:600}
+#meses button.pend::after{content:'';position:absolute;left:50%;bottom:2px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--ac);opacity:.55}
 .cat .cn,.stn .cn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cat b,.stn b{font-weight:400;color:var(--fa);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stn.on b{color:var(--ac)}
