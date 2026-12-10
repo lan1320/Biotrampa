@@ -1836,7 +1836,7 @@ addEventListener('keydown', e => { // 1.4.17: ← → recorren las fotos del ind
     renderFicha(); } else return;
   e.preventDefault(); e.stopImmediatePropagation(); }, true);
 function sortIndFolders() { // 1.4.14: para las fotos identificadas antes de que existieran las subcarpetas
-  const l = S.items.filter(it => it.cat && !it.tagOnly && it.parts[0] === ROOT && it.parts.join('/') !== [ROOT, catDir(it.cat), ...(indOf(it) ? [indOf(it)] : [])].join('/'));
+  const l = S.items.filter(it => it.cat && !it.tagOnly && inCls(it) && it.parts.join('/') !== clsPath(it, catDir(it.cat), ...(indOf(it) ? [indOf(it)] : [])).join('/'));
   if (!l.length) return toast('Todas las fotos ya están en la carpeta de su individuo.', 3000);
   if (noMove()) return toast('En este modo las fotos no se mueven.', 3000);
   if (!confirm(`Se moverán ${l.length} foto(s) a la carpeta de su individuo, dentro de Clasificadas/<Especie>/ de su estación. ¿Continuar?`)) return;

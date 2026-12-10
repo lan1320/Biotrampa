@@ -181,13 +181,16 @@ const srcOf = it => (it.src ? it.src.label : '') + '|' + (it.origParts || it.par
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const mesC = new Map(), mesIdx = n => { if (!mesC.has(n)) mesC.set(n, MESES.indexOf(norm(n).trim().replace('setiembre', 'septiembre'))); return mesC.get(n); }; // con caché: station() se llama miles de veces
 const inMes = it => S.f.mes < 0 || (subOf(it) || {}).mes === S.f.mes, inF = it => (!S.f.src || station(it) === S.f.src) && inMes(it);
-const subOf = it => { if (!S.mesest || !it.src) return null; const p = it.origParts || it.parts, v = it.src.niv; // origParts: las clasificadas recuerdan su mes y estación
-  if (p[0] === ROOT) return null; // clasificada sin origen guardado
+const origDirs = it => { const p = it.origParts || it.parts, i = p.indexOf(ROOT); return i < 0 ? p : p.slice(0, i); }; // carpetas de origen (origParts: las clasificadas recuerdan su mes y estación)
+const subOf = it => { if (!S.mesest || !it.src) return null; const p = origDirs(it), v = it.src.niv; // n = niveles de carpetas que forman la estación (ahí va su Clasificadas)
   if (v) { const m = v.indexOf('mes'), e = v.indexOf('est'), x = m < 0 ? '' : p[m] || '', mi = mesIdx(x) >= 0 ? mesIdx(x) : /^\d{1,2}$/.test(x) && +x >= 1 && +x <= 12 ? +x - 1 : -1;
-    return mi >= 0 || (e >= 0 && p[e]) ? { mes: mi, est: (e >= 0 && p[e]) || it.src.pair || it.src.label } : null; } // elegido en «¿Cómo están acomodadas las carpetas?»
-  if (p.length > 1 && mesIdx(p[0]) >= 0) return { mes: mesIdx(p[0]), est: p[1] }; // MES/Estación
-  if (p.length > 1 && mesIdx(p[1]) >= 0) return { mes: mesIdx(p[1]), est: p[0] }; // Estación/MES
-  return p.length === 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: it.src.pair || it.src.label } : null; }; // la carpeta agregada es la estación y dentro están los meses
+    return mi >= 0 || (e >= 0 && p[e]) ? { mes: mi, est: (e >= 0 && p[e]) || it.src.pair || it.src.label, n: Math.min(p.length, Math.max(m, e) + 1) } : null; } // elegido en «¿Cómo están acomodadas las carpetas?»
+  if (p.length > 1 && mesIdx(p[0]) >= 0) return { mes: mesIdx(p[0]), est: p[1], n: 2 }; // MES/Estación
+  if (p.length > 1 && mesIdx(p[1]) >= 0) return { mes: mesIdx(p[1]), est: p[0], n: 2 }; // Estación/MES
+  return p.length === 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: it.src.pair || it.src.label, n: 1 } : null; }; // la carpeta agregada es la estación y dentro están los meses
+/* 1.4.59: Clasificadas va dentro de la carpeta de su mes y estación (p. ej. 2025/ABRIL/E3/Clasificadas/Lince/) */
+const clsPath = (it, ...rest) => { const u = subOf(it); return [...(u ? origDirs(it).slice(0, u.n) : []), ROOT, ...rest]; };
+const inCls = it => it.parts.includes(ROOT);
 const station = it => { const u = subOf(it); return u ? u.est : it.src ? (it.src.pair || it.src.label) : '(sin estación)'; }; // cada carpeta agregada es una estación (o la mitad de un par de cámaras)
 const camOf = it => { const u = subOf(it); return it.src ? it.src.label + (u ? '/' + u.est : '') : ''; }; // la cámara (carpeta) de la foto
 const catsTxt = it => S.blind ? (it.bl ? 'a ciegas: ' + it.bl : 'sin respuesta a ciegas') : (allCats(it).join(' + ') || 'pendiente'); // en la revisión a ciegas no se muestra la clasificación
@@ -462,7 +465,7 @@ function saveReg() { // en segundo plano, en orden y sin escrituras simultáneas
 }
 function regEntry(it) {
   const e = {};
-  if (it.cat && it.parts[0] === ROOT) { e.o = it.origParts ? [...it.origParts, it.origName].join('/') : null;
+  if (it.cat && inCls(it)) { e.o = it.origParts ? [...it.origParts, it.origName].join('/') : null;
     e.m = it.origMod || null;
     e.c = it.cls || ''; }
   if (it.extras && it.extras.length) { // copias de versiones anteriores (archivo) y, desde la 1.0, especies adicionales solo anotadas (sin archivo)
@@ -662,7 +665,7 @@ async function addHandle(h, quiet) { // agrega una carpeta ya elegida (con el se
 /* 1.4.58: ventana «¿Cómo están acomodadas las carpetas?»: cada nivel de subcarpetas es Mes, Estación o Nada. Se llena con lo reconocido. */
 function openNiv(src, then) {
   const L = [[], [], []], ex = [];
-  for (const it of S.items) { if (it.src !== src) continue; const p = it.origParts || it.parts; if (!p.length || p[0] === ROOT) continue;
+  for (const it of S.items) { if (it.src !== src) continue; const p = origDirs(it); if (!p.length) continue;
     p.slice(0, 3).forEach((n, k) => { if (!L[k].includes(n)) L[k].push(n); });
     if (ex.length < 4 && !ex.some(e => e.parts[0] === p[0] && e.parts[1] === p[1])) ex.push({ parts: p, name: it.origName || it.name }); }
   while (L.length && !L[L.length - 1].length) L.pop();
@@ -681,7 +684,13 @@ function openNiv(src, then) {
       return `<div class="nivrow"><code>${esc([src.name, ...e.parts, e.name].join('/'))}</code><b>${esc(u ? u.est : src.label)}</b><span>${u && u.mes >= 0 ? MESES[u.mes] : '—'}</span></div>`; }).join(''); };
   $('#niv_path').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = +b.parentNode.dataset.k, v = b.dataset.v;
     if (v !== 'nada') r = r.map(x => x === v ? 'nada' : x); r[k] = v; draw(); };
-  const done = niv => { src.niv = niv; closeOver(); S.f.mes = -1; S.f.src = null; saveReg(); applyFilters(); if (then) then(); };
+  const done = async niv => { src.niv = niv; closeOver(); S.f.mes = -1; S.f.src = null;
+    const mv = S.items.filter(i => i.src === src && i.cat && !i.tagOnly && inCls(i) && i.parts.join('/') !== clsPath(i, catDir(i.cat), ...(indOf(i) ? [indOf(i)] : [])).join('/')); // 1.4.59: las ya clasificadas pasan a la Clasificadas de su mes y estación
+    if (mv.length && !noMove() && confirm(`${mv.length} foto(s) ya clasificada(s) se moverán a la carpeta Clasificadas de su mes y estación. ¿Continuar?`)) {
+      const cs = new Set(mv.map(i => catDir(i.cat)));
+      if (await locked(() => indFolders(mv))) toast(`${mv.length} foto(s) movidas a la Clasificadas de su mes y estación.`, 5000);
+      for (const c of cs) await dropFolder(null, c); refreshCards(mv); }
+    saveReg(); applyFilters(); if (then) then(); };
   $('#niv_ok').onclick = () => done(r.slice());
   $('#niv_one').onclick = () => done([]);
   draw(); openOver('#nivdlg'); return true;
@@ -951,7 +960,7 @@ $('#projbtn').addEventListener('click', () => renderProjMenu());
 
 /* ---------- Escanear ---------- */
 function catFor(parts) {
-  if (parts[0] !== ROOT || !parts[1]) return null; const fn = parts[1];
+  const i = parts.indexOf(ROOT); if (i < 0 || !parts[i + 1]) return null; const fn = parts[i + 1]; // 1.4.59: también <mes>/<estación>/Clasificadas
   return folder(GH).toLowerCase() === fn.toLowerCase() ? GH : (S.cats.find(c => [folder(c), catDir(c), S.sci[c] ? folder(S.sci[c]) : ''].some(x => x && x.toLowerCase() === fn.toLowerCase())) || fn.replace(/_/g, ' ')); // 1.4.24: también la carpeta con el nombre científico
 }
 const REFD = 'Referencias de individuos'; // 1.4.15: imágenes de referencia importadas (no son fotos del proyecto)
@@ -2166,7 +2175,7 @@ async function editSp(c, nn, sci, fs) { // nombre, nombre científico y carpeta;
 async function refolder(c, from) { // mueve las fotos de c a la carpeta que le toca y borra la anterior solo si quedó vacía
   const to = catDir(c); if (noMove() || from.toLowerCase() === to.toLowerCase()) return; const bad = [];
   for (const it of S.items.filter(i => hasCat(i, c))) { try { if (it.cat === c) await indFolder(it);
-      for (const x of it.extras.filter(y => y.cat === c && y.h && y.parts[1] !== to)) await relocate(x, await subdir(it.src.h, [ROOT, to]), [ROOT, to], x.name);
+      for (const x of it.extras.filter(y => y.cat === c && y.h && y.parts.join('/') !== clsPath(it, to).join('/'))) await relocate(x, await subdir(it.src.h, clsPath(it, to)), clsPath(it, to), x.name);
       saveReg(); } catch (e) { bad.push(`${it.name}: ${e.message}`); } }
   await dropFolder(c, from); if (bad.length) toast(`Fallaron ${bad.length}: ${bad[0]}`, 9000);
 }
@@ -2835,26 +2844,26 @@ async function relocate(it, destDir, destParts, baseName) {
   Object.assign(it, { h: nh, dir: destDir, name, parts: destParts, mod: (await nh.getFile()).lastModified });
 }
 const subCache = new WeakMap(); // carpeta de la estación → { 'Clasificadas/Coyote': carpeta }: evita pedirle al disco la misma carpeta en cada foto
-async function moveItem(it, cat) { const fn = catDir(cat), key = ROOT + '/' + fn;
+async function moveItem(it, cat) { const ps = clsPath(it, catDir(cat)), key = ps.join('/');
   let m = subCache.get(it.src.h);
   if (!m) subCache.set(it.src.h, m = new Map()); // Clasificadas/ dentro de la carpeta de SU estación
   for (let intento = 0; ; intento++) {
     try { let d = m.get(key);
-      if (!d) m.set(key, d = await subdir(it.src.h, [ROOT, fn]));
-      return await relocate(it, d, [ROOT, fn], it.name); }
+      if (!d) m.set(key, d = await subdir(it.src.h, ps));
+      return await relocate(it, d, ps, it.name); }
     catch (e) { m.delete(key);
       if (intento || (e.name !== 'NotFoundError' && e.name !== 'InvalidStateError')) throw e; } // la carpeta cambió fuera de BioTrampa: se vuelve a pedir una vez
   } }
 /* 1.4.14: las fotos con individuo van a una subcarpeta: Clasificadas/<Especie>/<Individuo>/ (p. ej. Clasificadas/Jaguar/JAG-001/).
    Al quitar el individuo vuelven a Clasificadas/<Especie>/. La subcarpeta vacía se borra (solo si de verdad está vacía). */
 const indOf = it => { const o = it.cat && it.cat !== GH && it.obs && it.obs[it.cat]; return o && o.id ? folder(o.id) : ''; };
-async function dropEmptyInd(src, ps) { if (ps.length !== 3 || ps[0] !== ROOT) return;
+async function dropEmptyInd(src, ps) { if (ps.indexOf(ROOT) < 0 || ps.length !== ps.indexOf(ROOT) + 3) return; // solo …/Clasificadas/<Especie>/<Individuo>
   try { let d = src.h;
-    for (const n of ps.slice(0, 2)) d = await d.getDirectoryHandle(n);
-    await d.removeEntry(ps[2]); } catch (e) {} } // sin «recursive»: si tiene algo dentro, no se borra
+    for (const n of ps.slice(0, -1)) d = await d.getDirectoryHandle(n);
+    await d.removeEntry(ps[ps.length - 1]); } catch (e) {} } // sin «recursive»: si tiene algo dentro, no se borra
 async function indFolder(it) {
-  if (!it.cat || it.tagOnly || noMove() || it.parts[0] !== ROOT) return;
-  const want = [ROOT, catDir(it.cat), ...(indOf(it) ? [indOf(it)] : [])], old = it.parts; if (old.join('/') === want.join('/')) return;
+  if (!it.cat || it.tagOnly || noMove() || !inCls(it)) return;
+  const want = clsPath(it, catDir(it.cat), ...(indOf(it) ? [indOf(it)] : [])), old = it.parts; if (old.join('/') === want.join('/')) return;
   await relocate(it, await subdir(it.src.h, want), want, it.name); await dropEmptyInd(it.src, old);
 }
 async function indFolders(items) { // tras asignar, quitar o unir individuos
@@ -2897,7 +2906,7 @@ async function classifyOne(it, cat) {
 }
 async function unclassifyOne(it) {
   for (const x of [...(it.extras || [])]) await dropCopy(it, x);
-  const old = it.parts; if (!noMove() && it.parts[0] === ROOT) { await moveBack(it); await dropEmptyInd(it.src, old); }
+  const old = it.parts; if (!noMove() && inCls(it)) { await moveBack(it); await dropEmptyInd(it.src, old); }
   it.cat = null; it.tagOnly = false; it.cls = '';
 }
 function toggleExtraCur(cat) {
@@ -2984,9 +2993,11 @@ $('#mclear').title = 'Cancelar la selección'; $('#mclear').onclick = () => { S.
 /* ---------- Desmarcar, renombrar y eliminar categorías (todas, incluida Fantasmas) ---------- */
 async function dropFolder(c, fn = catDir(c)) { // solo borra la carpeta si está vacía (removeEntry sin recursivo falla si tiene archivos)
   let any = false;
-  for (const src of S.srcs) { try { const r = await src.h.getDirectoryHandle(ROOT);
-      await r.removeEntry(fn);
-      any = true; } catch (e) {} } return any;
+  for (const src of S.srcs) { const bases = new Set(['', ...S.items.filter(i => i.src === src).map(i => clsPath(i).slice(0, -1).join('/'))]); // 1.4.59: y las de cada mes y estación
+    for (const b of bases) { try { let r = src.h;
+        for (const n of [...(b ? b.split('/') : []), ROOT]) r = await r.getDirectoryHandle(n);
+        await r.removeEntry(fn);
+        any = true; } catch (e) {} } } return any;
 }
 async function unclassify(items, silent) {
   if (S.blind && !S.blindOff) return blindSet(items, null);
@@ -3017,10 +3028,10 @@ async function renameCat(old, given, asked) { // given/asked (1.4.24): nombre qu
   let ok = 0; const bad = [];
   for (const it of its) { try {
     if (it.cat === old) { const op = it.parts;
-      if (!noMove() && !same && it.parts[0] === ROOT) { await moveItem(it, nn);
+      if (!noMove() && !same && inCls(it)) { await moveItem(it, nn);
         await dropEmptyInd(it.src, op); } it.cat = nn; }
     for (const x of it.extras.filter(y => y.cat === old)) { if (!noMove() && !same && x.h) { const fn = folder(nn);
-        await relocate(x, await subdir(it.src.h, [ROOT, fn]), [ROOT, fn], x.name); } x.cat = nn; }
+        await relocate(x, await subdir(it.src.h, clsPath(it, fn)), clsPath(it, fn), x.name); } x.cat = nn; }
     if (it.obs && it.obs[old]) { it.obs[nn] = it.obs[old]; delete it.obs[old]; }
     if (!same && it.cat === nn && indOf(it)) await indFolder(it); // 1.4.14: sigue en la subcarpeta de su individuo
     ok++; saveReg(); } catch (e) { bad.push(`${it.name}: ${e.message}`); } }
@@ -3080,7 +3091,7 @@ async function exportMainCsv() {
         m.date, m.time, offTxt(off), m.date ? ymd(ft) : '', m.date ? hms(ft) : '', per ? PER[per] : '', sun ? hms(sun.rise).slice(0, 5) : '', sun ? hms(sun.set).slice(0, 5) : '', moon ? moon.name : '', moon ? moon.ill : '', suspect(it) ? 'Sí' : '',
         mod ? ymd(mod) : '', xco(m.lat), xco(m.lon), m.model, station(it), origin, dest, it.cls, it.cat ? (it.tagOnly ? 'Etiquetada (sin mover)' : 'Clasificada') : 'Pendiente', it.rev ? 'Sí' : '', it.rev ? it.revWhy || '' : '', it.ver || '', it.verBy || '',
         FL[o.fl] || '', QL[o.q] || '', o.ref ? 'Sí' : '', o.dud ? 'Sí' : '', o.ns ? 'Sí' : '', o.ib || '', o.if || '', o.iv || '', camOf(it), it.bl || '', it.bb || '', o.rc || '']; };
-    rows.push(row(it.cat, it.cat ? 'Principal' : '', it.cat ? (it.parts[0] === ROOT ? it.parts.join('/') : '') : ''));
+    rows.push(row(it.cat, it.cat ? 'Principal' : '', it.cat ? (inCls(it) ? it.parts.join('/') : '') : ''));
     for (const x of it.extras || []) rows.push(row(x.cat, x.parts ? 'Adicional (copia)' : 'Adicional', x.parts ? x.parts.join('/') : ''));
   }
   const r = rows.slice(1), iD = COLS.indexOf('Fecha de captura (EXIF)'), iL = COLS.indexOf('Latitud'), noC = xcMode() === 'none';
