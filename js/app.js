@@ -674,7 +674,7 @@ function openNiv(src, then) {
   const T = { mes: 'Mes', est: 'Estación', nada: 'Nada' };
   const draw = () => { const im = r.indexOf('mes'), ie2 = r.indexOf('est'), tmp = { niv: r, label: src.label, pair: src.pair };
     $('#niv_root').textContent = src.label;
-    $('#niv_path').innerHTML = `<span class="nivr">${esc(src.name)}</span>` + L.map((l, k) => `<span class="nivs">›</span><div class="nivl"><b>${esc(l[0])}${l.length > 1 ? ` <small>y ${l.length - 1} más</small>` : ''}</b><div class="seg" data-k="${k}">${Object.keys(T).map(v => `<button data-v="${v}" class="${r[k] === v ? 'on' : ''}">${T[v]}</button>`).join('')}</div></div>`).join('') + '<span class="nivs">›</span><span class="nivr">fotos</span>';
+    $('#niv_path').innerHTML = `<span class="nivr">${esc(src.name)}</span>` + L.map((l, k) => `<span class="nivs">›</span><div class="nivl"><b>${esc(l[0])}${l.length > 1 ? ` <small>y ${l.length - 1} más</small>` : ''}</b><div class="seg" data-k="${k}">${Object.keys(T).map(v => `<button data-v="${v}" class="${r[k] === v ? 'on' : ''}">${T[v]}</button>`).join('')}</div></div>`).join('');
     const us = S.items.filter(i => i.src === src).map(i => subOf({ ...i, src: tmp })), ne = new Set(us.map(u => u ? u.est : src.label)).size, nm = new Set(us.filter(u => u && u.mes >= 0).map(u => u.mes)).size;
     $('#niv_big').innerHTML = `<div><b>${fmtN(ne)}</b><span>${ne === 1 ? 'estación' : 'estaciones'}${ie2 < 0 ? ' (toda la carpeta)' : ''}</span></div><div><b>${nm || '—'}</b><span>${nm ? 'meses' : 'sin meses'}</span></div><div><b>${fmtN(us.length)}</b><span>fotos</span></div>`;
     $('#niv_rows').innerHTML = '<div class="nivrow h"><span>Carpeta</span><span>Estación</span><span>Mes</span></div>' + ex.map(e => { const u = subOf({ src: tmp, parts: e.parts });
