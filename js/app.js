@@ -181,7 +181,10 @@ const srcOf = it => (it.src ? it.src.label : '') + '|' + (it.origParts || it.par
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const mesC = new Map(), mesIdx = n => { if (!mesC.has(n)) mesC.set(n, MESES.indexOf(norm(n).trim().replace('setiembre', 'septiembre'))); return mesC.get(n); }; // con caché: station() se llama miles de veces
 const inMes = it => S.f.mes < 0 || (subOf(it) || {}).mes === S.f.mes, inF = it => (!S.f.src || station(it) === S.f.src) && inMes(it);
-const subOf = it => { if (!S.mesest || !it.src) return null; const p = it.origParts || it.parts; // origParts: las clasificadas recuerdan su mes y estación
+const subOf = it => { if (!S.mesest || !it.src) return null; const p = it.origParts || it.parts, v = it.src.niv; // origParts: las clasificadas recuerdan su mes y estación
+  if (p[0] === ROOT) return null; // clasificada sin origen guardado
+  if (v) { const m = v.indexOf('mes'), e = v.indexOf('est'), x = m < 0 ? '' : p[m] || '', mi = mesIdx(x) >= 0 ? mesIdx(x) : /^\d{1,2}$/.test(x) && +x >= 1 && +x <= 12 ? +x - 1 : -1;
+    return mi >= 0 || (e >= 0 && p[e]) ? { mes: mi, est: (e >= 0 && p[e]) || it.src.pair || it.src.label } : null; } // elegido en «¿Cómo están acomodadas las carpetas?»
   if (p.length > 1 && mesIdx(p[0]) >= 0) return { mes: mesIdx(p[0]), est: p[1] }; // MES/Estación
   if (p.length > 1 && mesIdx(p[1]) >= 0) return { mes: mesIdx(p[1]), est: p[0] }; // Estación/MES
   return p.length === 1 && mesIdx(p[0]) >= 0 ? { mes: mesIdx(p[0]), est: it.src.pair || it.src.label } : null; }; // la carpeta agregada es la estación y dentro están los meses
@@ -442,7 +445,7 @@ async function loadSrcReg(src) {
   let st = j.estacion || null, off = j.hora || 0; // versiones anteriores: datos por subcarpeta; si solo había una, se adopta
   if (!st && j.stations) { const v = Object.values(j.stations); if (v.length === 1) st = v[0]; }
   if (!off && j.offsets) { const v = Object.values(j.offsets); if (v.length === 1) off = v[0]; }
-  src._st = st; src._off = off; src._sub = j.sub || {}; if (j.mapa && !S.mapCfg) S.mapCfg = { b: j.mapa.b || null, m: j.mapa.m || {} };
+  src._st = st; src._off = off; src._sub = j.sub || {}; if (Array.isArray(j.niveles)) src.niv = j.niveles; if (j.mapa && !S.mapCfg) S.mapCfg = { b: j.mapa.b || null, m: j.mapa.m || {} };
   if (j.sci) { Object.assign(S.sci, j.sci); sv('bt_sci', S.sci); }
   if (j.par) src.pair = String(j.par); // cámara en par: comparte estación con otra carpeta
 }
@@ -481,9 +484,9 @@ async function writeReg(src) {
   const st = S.stations[src.pair || src.label], off = S.offsets[src.label] || 0, sub = {}; // 1.4.58: sub = datos y hora de las estaciones de sus subcarpetas
   for (const it of S.items) { const u = it.src === src && subOf(it); if (!u || sub[u.est]) continue; const d = S.stations[u.est], h = S.offsets[camOf(it)];
     if (d || h) sub[u.est] = { estacion: d || null, hora: h || 0 }; }
-  if (!Object.keys(files).length && !st && !off && !src.pair && src.label === src.name && !src.regExists) return;
+  if (!Object.keys(files).length && !st && !off && !src.niv && !src.pair && src.label === src.name && !src.regExists) return;
   try {
-    const data = JSON.stringify({ version: 3, nota: 'Registro de BioTrampa de esta estación: nombre, datos de la estación, corrección de hora y, por foto, origen, especies adicionales, datos de la observación y marcas de revisión. No lo borres.', nombre: src.label, carpeta: src.name, par: src.pair || null, estacion: st || null, hora: off, sub, sci, files }, null, 1);
+    const data = JSON.stringify({ version: 3, nota: 'Registro de BioTrampa de esta estación: nombre, datos de la estación, corrección de hora y, por foto, origen, especies adicionales, datos de la observación y marcas de revisión. No lo borres.', nombre: src.label, carpeta: src.name, par: src.pair || null, estacion: st || null, hora: off, niveles: src.niv || null, sub, sci, files }, null, 1);
     if (src.regExists && data === src.regLast) return; // sin cambios en esta estación: no se reescribe (con muchas estaciones, cada clic escribía todos los registros)
     // Chrome escribe en un archivo aparte y lo cambia al cerrar, así que un registro que ya existe nunca queda a medias.
     // Pero crear uno nuevo deja un archivo vacío hasta terminar: la primera vez se escribe en .tmp y luego se renombra.
@@ -650,9 +653,38 @@ async function addHandle(h, quiet) { // agrega una carpeta ya elegida (con el se
     const lbl = S.srcs[S.srcs.length - 1].label; pruneIndFrom(indBefore, S.srcs[S.srcs.length - 1]);
     await saveProj();
     await afterScan(quiet ? '' : `«${lbl}» agregada: ${n} archivo(s). ${S.srcs.length > 1 ? `El proyecto tiene ${S.srcs.length} estaciones.` : 'Agrega las demás cámaras con el «+» de Estaciones o arrastrándolas a la ventana.'}`);
-    if (isNew) openWizard(); else if (ls('bt_autost', true)) await autoFillStation(lbl);
+    const after = () => { if (isNew) openWizard(); else if (ls('bt_autost', true)) autoFillStation(lbl); };
+    if (!quiet && S.mesest && openNiv(S.srcs[S.srcs.length - 1], after)) return n; // 1.4.58: subcarpetas → primero se acomodan
+    after();
     return n;
   } catch (e) { toast(e.busy ? `«${h.name}» no se agregó: ${e.message}. Agrégala cuando la otra persona la cierre.` : 'No se pudo leer la carpeta: ' + e.message, 8000); return 0; }
+}
+/* 1.4.58: ventana «¿Cómo están acomodadas las carpetas?»: cada nivel de subcarpetas es Mes, Estación o Nada. Se llena con lo reconocido. */
+function openNiv(src, then) {
+  const L = [[], [], []], ex = [];
+  for (const it of S.items) { if (it.src !== src) continue; const p = it.origParts || it.parts; if (!p.length || p[0] === ROOT) continue;
+    p.slice(0, 3).forEach((n, k) => { if (!L[k].includes(n)) L[k].push(n); });
+    if (ex.length < 4 && !ex.some(e => e.parts[0] === p[0] && e.parts[1] === p[1])) ex.push({ parts: p, name: it.origName || it.name }); }
+  while (L.length && !L[L.length - 1].length) L.pop();
+  L.forEach(l => l.sort((a, b) => mesIdx(a) - mesIdx(b) || a.localeCompare(b, undefined, { numeric: true })));
+  const auto = L.map(l => l.some(n => mesIdx(n) >= 0) ? 'mes' : 'nada'), ie = L.findIndex((l, k) => auto[k] === 'nada' && l.length > 1);
+  if (ie >= 0) auto[ie] = 'est';
+  if (!L.length || (then && !auto.some(v => v !== 'nada'))) return false; // sin meses ni varias carpetas no hay nada que acomodar
+  let r = src.niv && src.niv.length ? L.map((l, k) => src.niv[k] || 'nada') : auto;
+  const T = { mes: 'Mes', est: 'Estación', nada: 'Nada' };
+  const draw = () => { const im = r.indexOf('mes'), ie2 = r.indexOf('est'), tmp = { niv: r, label: src.label, pair: src.pair };
+    $('#niv_root').textContent = src.label;
+    $('#niv_path').innerHTML = `<span class="nivr">${esc(src.name)}</span>` + L.map((l, k) => `<span class="nivs">›</span><div class="nivl"><b>${esc(l[0])}${l.length > 1 ? ` <small>y ${l.length - 1} más</small>` : ''}</b><div class="seg" data-k="${k}">${Object.keys(T).map(v => `<button data-v="${v}" class="${r[k] === v ? 'on' : ''}">${T[v]}</button>`).join('')}</div></div>`).join('') + '<span class="nivs">›</span><span class="nivr">fotos</span>';
+    const us = S.items.filter(i => i.src === src).map(i => subOf({ ...i, src: tmp })), ne = new Set(us.map(u => u ? u.est : src.label)).size, nm = new Set(us.filter(u => u && u.mes >= 0).map(u => u.mes)).size;
+    $('#niv_big').innerHTML = `<div><b>${fmtN(ne)}</b><span>${ne === 1 ? 'estación' : 'estaciones'}${ie2 < 0 ? ' (toda la carpeta)' : ''}</span></div><div><b>${nm || '—'}</b><span>${nm ? 'meses' : 'sin meses'}</span></div><div><b>${fmtN(us.length)}</b><span>fotos</span></div>`;
+    $('#niv_rows').innerHTML = '<div class="nivrow h"><span>Carpeta</span><span>Estación</span><span>Mes</span></div>' + ex.map(e => { const u = subOf({ src: tmp, parts: e.parts });
+      return `<div class="nivrow"><code>${esc([src.name, ...e.parts, e.name].join('/'))}</code><b>${esc(u ? u.est : src.label)}</b><span>${u && u.mes >= 0 ? MESES[u.mes] : '—'}</span></div>`; }).join(''); };
+  $('#niv_path').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = +b.parentNode.dataset.k, v = b.dataset.v;
+    if (v !== 'nada') r = r.map(x => x === v ? 'nada' : x); r[k] = v; draw(); };
+  const done = niv => { src.niv = niv; closeOver(); S.f.mes = -1; S.f.src = null; saveReg(); applyFilters(); if (then) then(); };
+  $('#niv_ok').onclick = () => done(r.slice());
+  $('#niv_one').onclick = () => done([]);
+  draw(); openOver('#nivdlg'); return true;
 }
 /* Datos de la estación tomados de sus fotos: primera y última fecha, y promedio del GPS. Solo llena lo que falta. */
 async function autoFillStation(lbl, silent) {
@@ -1513,12 +1545,12 @@ function spImpMenu(btn) { const old = swapMenu(1), m = menuAt(btn, [['Volver'], 
   place(m, old); }
 function renderStations() { // avance por estación (primer nivel de carpetas)
   const m = S.stCount, mc = new Map(); // 1.4.58: meses (de las subcarpetas) con [clasificadas, total]
-  for (const it of S.items) { const u = subOf(it); if (!u) continue; const v = mc.get(u.mes) || [0, 0]; v[1]++; if (it.cat) v[0]++; mc.set(u.mes, v); }
+  for (const it of S.items) { const u = subOf(it); if (!u || u.mes < 0) continue; const v = mc.get(u.mes) || [0, 0]; v[1]++; if (it.cat) v[0]++; mc.set(u.mes, v); }
   if (S.f.mes >= 0 && !mc.has(S.f.mes)) S.f.mes = -1;
   $('#meses').hidden = !mc.size; $('#meses').innerHTML = [...mc].sort((a, b) => a[0] - b[0]).map(([i, [d, t]]) =>
     `<button class="${i === S.f.mes ? 'on' : ''}${d < t ? ' pend' : ''}" data-mes="${i}" title="${MESES[i]}: ${d} de ${t} clasificadas · otro clic: todo el año">${MESES[i].slice(0, 3)}</button>`).join('');
   const box = $('#stations'); box.textContent = '';
-  for (const [s, [d, t]] of [...m].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [s, [d, t]] of [...m].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))) { // 1.4.58: E3 antes que E10
     const b = document.createElement('button'); b.className = 'stn' + (S.f.src === s ? ' on' : ''); b.dataset.src = s;
     b.innerHTML = '<span class="cn"></span><b></b><span class="dots sdots" title="Datos de la estación (coordenadas, fechas, cámara)">' + icon('more') + '</span>';
     b.children[0].textContent = s;
@@ -3107,6 +3139,8 @@ async function openStation(name) {
   renderDownList(st.down || []);
   openOver('#stdlg'); $('#st_lat').focus();
 }
+$('#st_niv').onclick = () => { const it = S.items.find(i => station(i) === stEditing), src = it ? it.src : S.srcs.find(s => (s.pair || s.label) === stEditing);
+  if (!src || !openNiv(src)) toast('Esta estación no tiene subcarpetas que acomodar.', 4000); };
 $('#st_gps').onclick = () => { const g = photoGps(stEditing); if (!g) return toast('Las fotos de esta estación no tienen GPS.', 3000);
   $('#st_lat').value = g[0].toFixed(6); $('#st_lon').value = g[1].toFixed(6); };
 $('#st_dates').onclick = () => { const t = photoDates(stEditing); if (!t) return toast('Las fotos de esta estación no tienen fecha.', 3000);

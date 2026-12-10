@@ -93,6 +93,20 @@ h2.fold small{font-size:12px;font-weight:400;color:var(--fa)}h2.fold .ic{width:1
 .cat:hover,.stn:hover{background:var(--ac2)}
 .cat.on,.stn.on{background:var(--act);font-weight:500}
 .cat kbd{flex:none;width:18px;min-width:0;height:auto;padding:0;border:0;background:none;font-size:11px;line-height:1;color:var(--fa)}
+/* 1.4.58: ventana para acomodar subcarpetas (mes, estación o nada) */
+.over .panel.nivpanel{width:min(900px,100%);height:min(560px,90vh)}
+#nivdlg .sumside{gap:10px;padding:24px 20px;background:var(--ac2)}#nivdlg .sumside>.ic{color:var(--ac)}
+#nivdlg .sumside h2{margin:4px 0 0;font-size:19px;line-height:1.25}#nivdlg .sumside p{margin:0;font-size:13px;color:var(--mu)}
+#nivdlg .sumside button.main{justify-content:center;background:var(--acf);color:var(--onac);font-weight:600;padding:10px}#nivdlg .sumside button.lnk2{padding:6px 0;color:var(--mu)}
+#nivdlg h3{margin:0 0 12px;font-size:13px;font-weight:600;color:var(--mu)}
+#niv_path{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-bottom:28px}
+.nivl{display:flex;flex-direction:column;gap:6px}.nivl b{font-size:15px}.nivl small{font-weight:400;color:var(--mu);font-size:12px}
+.nivl .seg button{padding:0 10px}.nivl .seg button.on{color:var(--ac);font-weight:600}
+.nivs{color:var(--mu);font-size:18px;line-height:1.2}.nivr{color:var(--mu);font-weight:600;font-size:15px}
+#niv_big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}
+#niv_big div{background:var(--ac2);border-radius:12px;padding:12px 16px}#niv_big b{display:block;font-size:26px;line-height:1.15}#niv_big span{font-size:12px;color:var(--mu)}
+.nivrow{display:grid;grid-template-columns:minmax(0,1.5fr) 90px 100px;gap:10px;padding:7px 2px;border-bottom:1px solid var(--ln);font-size:13px}
+.nivrow.h{color:var(--mu);font-size:12px}.nivrow code{font-size:12px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nivrow b{color:var(--ac)}.nivrow span{text-transform:capitalize}
 /* 1.4.58: meses de las subcarpetas, arriba de las estaciones; el punto indica que aún hay pendientes */
 #meses{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin:0 0 10px}
 #meses button{position:relative;border:0;background:none;padding:5px 0;font-size:13px;text-transform:capitalize;color:var(--mu)}

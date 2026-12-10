@@ -203,6 +203,7 @@
     <p class="hint tiny" id="ns_hint"></p>
     <div class="row"><span class="sp"></span><button id="ns_cancel">Cancelar</button><button id="ns_ok" class="main">Aceptar</button></div>
   </div></div></div>
+<div id="nivdlg" class="over" hidden><div class="panel wide sumpanel nivpanel" role="dialog" aria-modal="true" aria-labelledby="h_niv"><nav class="sumside"><i class="ic" data-ic="folder"></i><h2 id="h_niv">¿Cómo están acomodadas las carpetas?</h2><p>«<span id="niv_root"></span>» tiene subcarpetas. Elige qué es cada nivel para separar las fotos por mes y por estación. Ya viene lleno con lo que se reconoció.</p><span class="sp"></span><button id="niv_ok" class="main">Agregar así</button><button id="niv_one" class="lnk2">Todo como una sola estación</button><p>No se mueve ni se renombra ninguna carpeta. Se cambia después en … de la estación → Acomodar subcarpetas.</p></nav><div class="summain"><button class="pclose" title="Cerrar (Esc)" aria-label="Cerrar"><i class="ic" data-ic="x"></i></button><h3>Cada nivel es…</h3><div id="niv_path"></div><h3>Así quedará</h3><div id="niv_big"></div><div id="niv_rows"></div></div></div></div>
 <div id="pjdlg" class="over" hidden><div class="panel small" role="dialog" aria-modal="true" aria-labelledby="h_pj"><div class="ptop"><h2 id="h_pj">Proyecto nuevo</h2><span class="sp"></span><button class="pclose" title="Cerrar (Esc)" aria-label="Cerrar"><i class="ic" data-ic="x"></i></button><p class="psub">Todo se puede cambiar después</p></div>
   <div class="form">
     <label>Nombre del proyecto <input id="pj_n" autocomplete="off"></label>
@@ -219,7 +220,7 @@
     <div class="two three"><label>Cámara (modelo o ID) <input id="st_cam"></label><label>Altura (cm) <input id="st_h" type="number" min="0"></label><label>Cebo o atrayente <select id="st_bait"><option value="">Sin dato</option><option>No</option><option>Sí</option></select></label></div>
     <label>Notas <input id="st_notes" placeholder="p. ej. cebo cambiado el 3 de marzo"></label>
     <div class="downbox"><b>Días sin funcionar</b> <small class="mu">batería agotada, cámara caída, tarjeta llena… se descuentan de los días-trampa</small><div id="st_down"></div><button id="st_addd" class="lnk2">Agregar periodo</button></div>
-    <div class="row strow"><b id="st_td" class="tdays" title="Con las fechas de instalación y retiro se calculan los días-trampa (esfuerzo de muestreo)"></b><span class="sp"></span><button id="st_save" class="main">Guardar</button></div>
+    <div class="row strow"><b id="st_td" class="tdays" title="Con las fechas de instalación y retiro se calculan los días-trampa (esfuerzo de muestreo)"></b><button id="st_niv" class="lnk2" title="Elegir qué subcarpetas son el mes y cuáles la estación">Acomodar subcarpetas…</button><span class="sp"></span><button id="st_save" class="main">Guardar</button></div>
   </div></div></div>
 <div id="idv" class="over" hidden><div class="panel idpanel" role="dialog" aria-modal="true" aria-labelledby="h_idv">
   <div class="idstage" id="idv_stage">
