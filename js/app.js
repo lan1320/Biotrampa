@@ -1832,6 +1832,7 @@ function openSet() { segSet('settheme', ls('bt_theme', null) || 'sys');
   $('#setfocus').checked = focusOn;
   $('#setgap').value = String(ls('bt_gap', 7));
   renderAskN();
+  renderMqSet();
   const bl = bakLast();
   $('#bakrem').value = ls('bt_bakrem', '500'); // por si cambió al restaurar un respaldo
   $('#baklast').textContent = 'Último respaldo: ' + (bl ? ymd(bl.t) : 'nunca');

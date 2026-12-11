@@ -55,7 +55,7 @@ function extraSummary() {
     + xsec('ss-tras', 'Traslape de actividad', 'Qué tanto coinciden los horarios de actividad de dos especies',
       sp.length < 2 ? '<p class="hint tiny">Se necesitan al menos dos especies con eventos con fecha.</p>'
         : `<div class="mbar noprint"><label class="sm">Especie A <select id="tr_a">${opts(a)}</select></label><label class="sm">Especie B <select id="tr_b">${opts(b)}</select></label></div><div id="trchart"></div>`)
-    + indSummaryHtml();
+    + indSummaryHtml() + capSummaryHtml();
 }
 function bindExtraSummary() {
   document.querySelectorAll('#sumbody [data-ficha]').forEach(r => r.onclick = () => { closeOver(true);
@@ -66,6 +66,7 @@ function bindExtraSummary() {
       drawTras(); };
     $('#tr_a').onchange = $('#tr_b').onchange = go;
     drawTras(); }
+  if ($('#cap_out')) capBind();
   if ($('#fungap')) $('#fungap').onchange = e => { sv('bt_gap', +e.target.value); drawFun(); };
 }
 
@@ -221,7 +222,7 @@ function backupData() {
   const ajustes = {};
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
       if (k && k.startsWith('bt_')) ajustes[k] = localStorage.getItem(k); } } catch (e) {}
-  return { app: 'BioTrampa', tipo: 'respaldo', version: '1.3', fecha: new Date().toISOString(), proyecto: projName(), estaciones: S.stations, correcciones: S.offsets, individuos: { especies: S.indSp, list: S.ind.list, act: S.ind.act }, registros, ajustes };
+  return { app: 'BioTrampa', tipo: 'respaldo', version: '1.3', fecha: new Date().toISOString(), proyecto: projName(), estaciones: S.stations, correcciones: S.offsets, individuos: { especies: S.indSp, tiposMarca: S.ind.mqt, list: S.ind.list, act: S.ind.act }, registros, ajustes };
 }
 function saveBackup() {
   if (!S.srcs.length && !confirm('No hay un proyecto abierto: el respaldo solo tendrá la lista de especies y los ajustes. ¿Guardarlo así?')) return;

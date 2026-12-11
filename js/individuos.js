@@ -39,10 +39,11 @@ async function loadIndFile(src) {
   else for (const [k, v] of Object.entries(j.list)) if (!S.ind.list[k]) { S.ind.list[k] = v;
     S.indDirty = true; } // se juntan: nunca se pierde un individuo
   if (Array.isArray(j.especies) && !ls('bt_indsp', null)) S.indSp = j.especies;
+  if (Array.isArray(j.tiposMarca) && !S.ind.mqt) S.ind.mqt = j.tiposMarca; // 1.4.61
 }
 async function saveIndFiles() {
   if (!S.indDirty || S.ro) return; S.indDirty = false;
-  const data = JSON.stringify({ app: 'BioTrampa', tipo: 'catalogo de individuos', nota: 'Catálogo de individuos de BioTrampa (hay una copia en cada estación del proyecto). No lo borres.', especies: S.indSp, act: S.ind.act, list: S.ind.list }, null, 1);
+  const data = JSON.stringify({ app: 'BioTrampa', tipo: 'catalogo de individuos', nota: 'Catálogo de individuos de BioTrampa (hay una copia en cada estación del proyecto). No lo borres.', especies: S.indSp, tiposMarca: S.ind.mqt, act: S.ind.act, list: S.ind.list }, null, 1);
   for (const src of S.srcs) { if (!src.h || !src.h.getFileHandle) continue;
     try { const w = await (await src.h.getFileHandle(INDF, { create: true })).createWritable();
       await w.write(data);
@@ -53,9 +54,12 @@ function mergeCatalog(j) { // junta un catálogo (de un respaldo o de otra perso
   let add = 0, same = 0, fill = 0;
   for (const [k, v] of Object.entries(list)) { const mine = S.ind.list[k];
     if (!mine) { S.ind.list[k] = v; add++; continue; } same++;
-    for (const f of ['sp', 'nombre', 'sexo', 'marcas', 'notas']) if (!mine[f] && v[f]) { mine[f] = v[f];
+    for (const f of ['sp', 'nombre', 'sexo', 'marcas', 'notas', 'mq']) if (!mine[f] && v[f]) { mine[f] = v[f];
       fill++; } // completa lo vacío (p. ej. un individuo recreado solo con su código)
     if (!(mine.merges || []).length && (v.merges || []).length) { mine.merges = v.merges; fill++; } }
+  const mt = j.tiposMarca || (j.individuos && j.individuos.tiposMarca);
+  if (Array.isArray(mt) && !S.ind.mqt) { S.ind.mqt = mt;
+    fill++; }
   if (fill && !add) indTouch();
   const sp = j.especies || (j.individuos && j.individuos.especies);
   if (Array.isArray(sp)) { for (const c of sp) if (!indOn(c)) S.indSp.push(c);
@@ -108,7 +112,7 @@ async function openIdent(it, c, mode) {
   $('#idv_burstl').hidden = IDV.g.length < 2;
   $('#idv_burstl').lastChild.textContent = ` Toda la ráfaga (${IDV.g.length})`;
   $('#idv_burstl').title = 'Al confirmar el individuo, también se asigna a las otras fotos de la ráfaga que no tengan uno';
-  for (const k of ['lb', 'lc', 'rb', 'rc']) $('#idv_' + k).value = 1;
+  for (const k of ['lb', 'lc', 'rb', 'rc']) $('#idv_' + k).value = $('#idv_' + k).defaultValue; // 1.4.61: brillo 0 = normal desde la 1.4.60 (con 1 abría al triple)
   $('#idv_warn').hidden = true;
   $('#idv_nf').hidden = true;
   $('#idv_s3').classList.remove('nfon');
@@ -149,6 +153,7 @@ function idCmp(on) { IDV.cmp = on;
   $('#idv_mosb').classList.toggle('on', !!IDV.mos);
   $('#idv_lstb').classList.toggle('on', !IDV.mos);
   $('#idv_stage').classList.toggle('two', on || !!IDV.mos);
+  $('#idv_ovw').hidden = !on || !!IDV.mos;
   requestAnimationFrame(() => { layoutId();
     drawZones('l');
     drawZones('r'); }); }
@@ -334,6 +339,7 @@ function layoutId() { // cada foto cabe completa en su recuadro, con su propio z
     inn.querySelector('svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
     for (const m of box.querySelectorAll('img,video')) m.style.filter = `brightness(${3 ** $('#idv_' + side + 'b').value}) contrast(${$('#idv_' + side + 'c').value})`; }
   const st = $('#idv').style; st.setProperty('--trc', TRC[+ls('bt_trc', 0)] || TRC[0]); st.setProperty('--trw', $('#idv_trw').value);
+  if (IDV.ov) IDV.ov();
 }
 const trPath = pts => 'M' + pts.map(p => p[0] + ' ' + p[1]).join('L') + 'Z';
 function drawZones(side) {
@@ -345,6 +351,7 @@ function drawZones(side) {
       return `<path class="trh" d="${trPath(t)}"/><path class="trl${m === 1 ? ' y' : m === 2 ? ' n' : ''}" d="${trPath(t)}"/><circle class="trn${m === 1 ? ' y' : m === 2 ? ' n' : ''}" cx="${mx + r * .6}" cy="${my - r * .4}" r="${r}"/><text class="trt" x="${mx + r * .6}" y="${my - r * .4 + r * .42}" font-size="${r * 1.2}">${i + 1}</text>`; }).join(''); }
   if (d && d.tr) h += `<path class="trh" d="M${d.tr.map(p => p.join(' ')).join('L')}"/><path class="trl" d="M${d.tr.map(p => p.join(' ')).join('L')}"/>`;
   svg.innerHTML = h;
+  if (side === 'r' && IDV.ov) IDV.ov();
 }
 function setPick(id, p) {
   IDV.id = id; IDV.p = p; IDV.pv = null; IDV.pen.r = false; IDV.m = ((p && p.o.tr) || []).map(() => 0);
@@ -368,7 +375,7 @@ function renderCands(repick) { // repick: elegir de nuevo el candidato (si la fo
     renderMos();
     IDV.fic = false; renderFic();
     return; } // 1.4.18
-  const l = candidates(it, c, o.fl), zp = IDV.zp;
+  const l0 = candidates(it, c, o.fl), zp = IDV.zp, l = [...l0.filter(k => mqHas(k.id)), ...l0.filter(k => !mqHas(k.id))]; // 1.4.61: con las marcas elegidas arriba
   IDV.cands = l;
   $('#idv_same').hidden = !l.length; // 1.4.19: sin individuos no hay con quién decir «es el mismo»
   if (repick || (IDV.id && !l.some(k => k.id === IDV.id))) { const k = (o.id && l.find(k => k.id === o.id)) || l.find(k => !k.other && bestPhotos(k, o.fl, zp).length) || l[0];
@@ -376,7 +383,8 @@ function renderCands(repick) { // repick: elegir de nuevo el candidato (si la fo
   const sel = l.findIndex(k => k.id === IDV.id), vis = IDV.more || l.length <= 5 ? l : l.filter((k, i) => i < 4 || i === sel); // 1.4.18: los demás con «Ver más candidatos»
   for (const k of vis) {
     const d = document.createElement('div'), on = IDV.id === k.id, shown = bestPhotos(k, o.fl, zp);
-    d.className = 'cand' + (on ? ' on' : '') + (k.other || !shown.length ? ' off' : '');
+    d.className = 'cand' + (on ? ' on' : '') + (k.other || !shown.length ? ' off' : '') + (mqHas(k.id) ? '' : ' mqdim');
+    if (!mqHas(k.id) && !box.querySelector('.mqoff')) box.insertAdjacentHTML('beforeend', `<p class="mqoff">Sin esas marcas (${l.filter(x => !mqHas(x.id)).length})</p>`);
     d.dataset.id = k.id;
     const { w, info } = candInfo(k, o, shown);
     d.innerHTML = '<button class="ch"><img alt=""><span class="cn"><span></span><small></small></span><b></b></button>';
@@ -399,6 +407,8 @@ function renderCands(repick) { // repick: elegir de nuevo el candidato (si la fo
     b.onclick = () => { IDV.more = true;
       renderCands(); };
     box.appendChild(b); }
+  box.insertAdjacentHTML('afterbegin', mqChips(l.map(k => k.id)));
+  mqWire(box, () => renderCands());
   renderMos();
   renderFic();
   if (!l.length) box.innerHTML = `<p class="hint tiny">Todavía no hay otros individuos de ${esc(c)} en el catálogo. Si es la primera vez que ves a este animal, pulsa «Individuo nuevo».</p>`;
@@ -482,6 +492,8 @@ function ficBack() { IDV.fic = false; IDV.pv = null; rVid(false); idCmp(false); 
 const FICF = { L: 'Este lado', T: 'Todas', R: 'Con rosetas' }, FLS = { I: 'izq.', D: 'der.', A: 'ambos' };
 function renderFic() {
   const box = $('#idv_fic'), k = IDV.fic && (IDV.cands || []).find(x => x.id === IDV.id), cw = $('#idv_chipsw');
+  const ow = $('#idv_ovw');
+  if (box.contains(ow)) box.before(ow); // 1.4.61: Ver (lado a lado, encimadas, cortina) va en la ficha del candidato
   if (box.contains(cw)) $('#idv_cands').after(cw); // 1.4.50: sacarlas antes de redibujar la ficha (si no, se borraban y salía «null»)
   $('#idv_s3').classList.toggle('onfic', !!k); box.hidden = !k; if (!k) return;
   const o = IDV.o, shown = bestPhotos(k, o.fl, IDV.zp), all = [...shown, ...k.ph.filter(p => !shown.includes(p))], { w, info } = candInfo(k, o, shown);
@@ -491,6 +503,7 @@ function renderFic() {
   box.querySelector('h3').textContent = k.id;
   box.querySelector('.ficn').textContent = [candName(k), `${n} foto${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   box.querySelector('.ficw').textContent = info;
+  box.querySelector('.ficr').after(ow);
   box.querySelector('.ficr').append(cw); // las rosetas de siempre (1–9 en el teclado), arriba de las fotos
   box.querySelector('.ficbk').onclick = ficBack;
   box.querySelector('.ficx').onclick = () => { closeOver(); idClosed(); };
@@ -969,7 +982,7 @@ async function exportPackage() { const ids = Object.keys(S.ind.list).sort();
         files.push(['referencias/' + n, new Uint8Array(await blob.arrayBuffer())]);
         refs.push({ fl: p.o.fl || fl, file: n, tr: p.o.tr || [], ...(p.o.dib ? { dib: 1 } : {}), ref: 1 }); } catch (e) {} }
     list[id].refs = refs; }
-  const data = JSON.stringify({ app: 'BioTrampa', tipo: 'paquete de individuos', version: 1, proyecto: projName(), fecha: ymd(Date.now()), especies: S.indSp, individuos: list }, null, 1);
+  const data = JSON.stringify({ app: 'BioTrampa', tipo: 'paquete de individuos', version: 1, proyecto: projName(), fecha: ymd(Date.now()), especies: S.indSp, tiposMarca: S.ind.mqt, individuos: list }, null, 1);
   $('#toast').hidden = true;
   download(zipStore([['catalogo.json', data], ...files, ['LEEME.txt', 'Paquete de individuos de BioTrampa: catalogo.json (datos, rosetas calcadas) y referencias/ (una imagen por individuo y lado).\r\nÁbrelo en BioTrampa: Individuos › ⋯ › Importar paquete. Los individuos que ya tengas no se reemplazan.\r\nNo incluye coordenadas de las estaciones.\r\n']]), `paquete_individuos_${depId(projName())}_${ymd(Date.now())}.zip`);
   toast(`Paquete listo: ${ids.length} individuo(s) y ${files.length} imagen(es).`, 5000); }
@@ -999,6 +1012,7 @@ async function importPackage(f) { if (S.ro || !S.srcs.length) return toast('Abre
         rec.refs.push({ fl: r.fl, ...w, tr: r.tr || [], ...(r.dib ? { dib: 1 } : {}), ref: 1, orig: r.file });
         imgs++; } catch (e) { toast('No se pudo guardar una imagen: ' + e.message, 5000); } } }
   if (Array.isArray(j.especies)) { for (const c of j.especies) if (!indOn(c)) S.indSp.push(c); sv('bt_indsp', S.indSp); }
+  if (Array.isArray(j.tiposMarca) && !S.ind.mqt) S.ind.mqt = j.tiposMarca;
   indTouch();
   saveReg();
   renderIndPane();
@@ -1346,6 +1360,8 @@ async function cmpRender() { const tok = ++cmpTok, ids = Object.keys(S.ind.list)
   $('#cmp_l').hidden = $('#cmp_r').hidden = !one;
   $('#cmp_ga').hidden = $('#cmp_gb').hidden = one;
   $('#cmp_mk').hidden = !one;
+  $('#cmp_ovc').hidden = !one;
+  CMP.ov();
   cmpStrips();
   const A = S.ind.list[CMP.a], B = S.ind.list[CMP.b], pa = indPhotos(CMP.a), pb = indPhotos(CMP.b), dist = (A.dist || []).includes(CMP.b);
   const same = pa.some(p => goodTs(p.it) && pb.some(q => goodTs(q.it) && station(q.it) !== station(p.it) && ymd(fixTs(q.it)) === ymd(fixTs(p.it))));
@@ -1358,6 +1374,7 @@ async function cmpRender() { const tok = ++cmpTok, ids = Object.keys(S.ind.list)
         if (tok !== cmpTok) return;
         ed.set(bmp, (p.o.tr || []).map(t => t.slice()), `${k.toUpperCase()} · ${id} · ${p.ext ? 'referencia importada' : station(p.it) + ' · ' + phWhen(p)}`); } catch (e) { ed.set(null, [], `${id}: ${e.message}`); } }
     CMP.r.marks = CMP.r.tr.map(() => 0);
+    CMP.ov();
     CMP.r.onNum = i => { if (i < CMP.r.tr.length) { CMP.r.marks[i] = (CMP.r.marks[i] + 1) % 3;
         cmpChips(); } };
     cmpChips(); }
@@ -1478,13 +1495,17 @@ function renderIndPane() {
   $('#indn').textContent = ids.length || '';
   const ph = it => `${esc(station(it))} · ${esc(it.origName || it.name)}`;
   let h = ids.length ? '' : `<p class="none">Todavía no hay individuos. En el visor pulsa el botón «Individuo», junto a Observación.</p>`;
-  for (const [c, l] of bySp) h += `<button class="isp${indSpShut[c] ? '' : ' open'}" data-isp="${esc(c)}" title="Plegar o desplegar"><i class="ic sm">${icon('chevR')}</i><span class="cn">${esc(c)}</span><b>${l.length}</b></button><div class="ikids">` + l.map(id => { const r = S.ind.list[id], s = st.get(id);
-    return `<button class="cat" data-ind="${esc(id)}" title="Ver la ficha"><span class="cn">${esc(id)}${r.nombre ? ` <small>${esc(r.nombre)}</small>` : ''}</span><b>${s ? s.n : 0}</b></button>`; }).join('') + '</div>'; // 1.4.11: especie como subtítulo plegable
+  if (ids.length) h += mqChips(ids); // 1.4.61
+  const row = id => { const r = S.ind.list[id], s = st.get(id), mq = mqText(r);
+    return `<button class="cat${mqHas(id) ? '' : ' mqdim'}" data-ind="${esc(id)}" title="Ver la ficha"><span class="cn">${esc(id)}${r.nombre ? ` <small>${esc(r.nombre)}</small>` : ''}${mq ? `<small class="mqtx">${esc(mq)}</small>` : ''}</span><b>${s ? s.n : 0}</b></button>`; };
+  for (const [c, l] of bySp) { const no = l.filter(id => !mqHas(id));
+    h += `<button class="isp${indSpShut[c] ? '' : ' open'}" data-isp="${esc(c)}" title="Plegar o desplegar"><i class="ic sm">${icon('chevR')}</i><span class="cn">${esc(c)}</span><b>${l.length}</b></button><div class="ikids">` + l.filter(mqHas).map(row).join('') + (MQF.size && no.length ? `<p class="mqoff">Sin esas marcas (${no.length})</p>` + no.map(row).join('') : '') + '</div>'; } // 1.4.11: especie como subtítulo plegable
   const fold = (k, label, n, warn, rows) => n ? `<div class="ifold${indOpen[k] ? ' open' : ''}${warn ? ' warn' : ''}"><button class="cat" data-fold="${k}">${warn ? '<i class="idot"></i>' : `<i class="ic sm">${icon('chevR')}</i>`}<span class="cn">${label}</span><b>${n}</b></button><div class="ifb">${rows}</div></div>` : '';
   h += fold('dud', 'Dudosas por confirmar', dud.length, 1, dud.slice(0, 50).map((d, k) => `<button class="cat sub" data-dud="${k}"><span class="cn">${esc(d.o.id)} <small>${ph(d.it)}</small></span></button>`).join(''));
   h += fold('al', 'Posible error', al.length, 1, al.slice(0, 50).map((a, k) => `<div class="ialr"><span>${esc(a.id)}: ${esc(station(a.a))} → ${esc(station(a.b))}, ${a.d.toFixed(1)} km en ${a.h < 1 ? Math.round(a.h * 60) + ' min' : a.h.toFixed(1) + ' h'}</span><button class="lnk2" data-ala="${k}">foto 1</button><button class="lnk2" data-alb="${k}">foto 2</button></div>`).join(''));
   h += fold('ns', 'No se puede saber', ns.length, 0, ns.slice(0, 50).map((n, k) => `<button class="cat sub" data-ns="${k}"><span class="cn">${esc(n.c)} <small>${ph(n.it)}</small></span></button>`).join('') + (ns.length > 50 ? `<p class="hint tiny">y ${ns.length - 50} más.</p>` : ''));
   box.innerHTML = h;
+  mqWire(box, renderIndPane);
   box.querySelectorAll('[data-ind]').forEach(b => b.onclick = () => openFicha(b.dataset.ind));
   box.querySelectorAll('[data-isp]').forEach(b => b.onclick = e => { e.stopPropagation();
     const c = b.dataset.isp;
@@ -1711,7 +1732,7 @@ function ficForm(id, ph) { const rec = S.ind.list[id], col = $('#indcol'), kids 
   fb.innerHTML = `<label>Nombre <input data-k="nombre"></label><div class="two"><label>Sexo <select data-k="sexo"><option value="">Sin dato</option><option>Macho</option><option>Hembra</option></select></label><label>Edad <select data-k="edad"><option value="">Sin dato</option>${EDADES.map(e => `<option>${e}</option>`).join('')}</select></label></div>
     ${rec.edad === 'Cría' ? `<label>Es cría de <select data-k="madre"><option value="">No se sabe</option>${Object.keys(S.ind.list).filter(k => k !== id && S.ind.list[k].sexo === 'Hembra' && norm(S.ind.list[k].sp) === norm(rec.sp)).sort().map(k => `<option>${esc(k)}</option>`).join('')}</select></label>` : rec.sexo === 'Hembra' ? `<label class="chk indcr"><input type="checkbox" id="ind_cr" ${rec.crias ? 'checked' : ''}> Se ha visto con crías</label>` : ''}
     ${kids.length ? `<p class="hint tiny">Crías en el catálogo: ${kids.map(k => `<button class="lnk2" data-ver="${esc(k)}">${esc(k)}</button>`).join(', ')}</p>` : ''}
-    <label>Marcas distintivas <input data-k="marcas" placeholder="p. ej. cicatriz en la oreja izquierda"></label><label>Notas <input data-k="notas"></label>`;
+    <div class="mqf" id="ind_mq"></div><label>Marcas distintivas <input data-k="marcas" placeholder="p. ej. cicatriz en la oreja izquierda"></label><label>Notas <input data-k="notas"></label>`;
   col.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => { FI.sec = b.dataset.sec; FI.pick = null; renderFicha(); });
   fb.querySelectorAll('[data-k]').forEach(inp => { inp.value = rec[inp.dataset.k] || '';
     inp.onchange = () => { rec[inp.dataset.k] = inp.value.trim();
@@ -1721,6 +1742,7 @@ function ficForm(id, ph) { const rec = S.ind.list[id], col = $('#indcol'), kids 
       $('#h_ind').textContent = `${id}${rec.nombre ? ' «' + rec.nombre + '»' : ''}`;
       if (!$('#pind').hidden) renderIndPane();
       if (['sexo', 'edad'].includes(inp.dataset.k)) ficForm(id, ph); }; });
+  mqFicha(id, fb.querySelector('#ind_mq'));
   if ($('#ind_cr')) $('#ind_cr').onchange = e => { if (e.target.checked) rec.crias = 1; else delete rec.crias; indTouch(); saveReg(); };
   fb.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => openFicha(b.dataset.ver));
   $('#ind_png').onclick = () => { const l = ['I', 'D'].map(f => bestRef(id, f)).filter(Boolean);
@@ -1997,10 +2019,10 @@ function indSummaryHtml() {
 /* ---------- Exportes de individuos ---------- */
 async function exportIndRecords(keep, tag = '') {
   if (!S.items.length) return toast('Abre una carpeta primero.'); await prepare(true);
-  const rows = [['Station', 'Camera', 'Species', 'Individual', 'DateTimeOriginal', 'Date', 'Time', 'Flank', 'Quality', 'Directory', 'FileName', 'Sex', 'Age', 'WithCubs']]; // 1.4.15: sexo, edad y crías al final
+  const rows = [['Station', 'Camera', 'Species', 'Individual', 'DateTimeOriginal', 'Date', 'Time', 'Flank', 'Quality', 'Directory', 'FileName', 'Sex', 'Age', 'WithCubs', 'Marks']]; // 1.4.15: sexo, edad y crías al final
   for (const it of S.items) { if (!goodTs(it)) continue; const t = fixTs(it);
     for (const c of allCats(it)) { const o = it.obs && it.obs[c];
-      if (o && o.id && (!keep || keep(o, c))) rows.push([station(it), camOf(it), c, o.id, `${ymd(t)} ${hms(t)}`, ymd(t), hms(t), FL[o.fl] || '', QL[o.q] || '', [it.src.name, ...it.parts].join('/'), it.name, ...(r => [r.sexo || '', r.edad || '', r.crias ? 'yes' : ''])(S.ind.list[o.id] || {})]); } }
+      if (o && o.id && (!keep || keep(o, c))) rows.push([station(it), camOf(it), c, o.id, `${ymd(t)} ${hms(t)}`, ymd(t), hms(t), FL[o.fl] || '', QL[o.q] || '', [it.src.name, ...it.parts].join('/'), it.name, ...(r => [r.sexo || '', r.edad || '', r.crias ? 'yes' : '', mqText(r)])(S.ind.list[o.id] || {})]); } }
   if (rows.length < 2) return toast('No hay fotos con individuo identificado y fecha.', 4000);
   download(new Blob([plainCsv(rows)], { type: 'text/csv;charset=utf-8' }), `registros_individuos_camtrapR${tag}_${ymd(Date.now())}.csv`);
   toast(`Registros de individuos: ${rows.length - 1} fila(s). En camtrapR úsala como recordTableIndividual en spatialDetectionHistory(…, individualCol = "Individual"), junto con la tabla de estaciones (CTtable).`, 10000);
@@ -2106,6 +2128,274 @@ $('#indx_go').onclick = () => { const dud = $('#indx_dud').checked, keep = indKe
 $('#x_irt').onclick = () => { closePops(); openIndx('irt'); };
 $('#x_secr').onclick = () => { const sp = $('#x_sp').value, occ = +$('#x_occ').value; closePops(); openIndx('secr', sp, occ); };
 
+/* ---------- 1.4.61: comparar encimadas o con cortina: la referencia encima de la foto nueva; se arrastra y cambia de tamaño para alinearla ---------- */
+const OV = { m: ls('bt_ovm', 'lado'), op: .5, dif: false, z: 1, x: 0, y: 0, cut: .5, k: null };
+function ovView(stage, ctl, get) { // get() → [foto nueva, referencia] con { im, tr, f, k, vid }, o null si no hay par; devuelve la función que dibuja
+  const box = document.createElement('div'), cv = document.createElement('canvas'), hint = document.createElement('span');
+  box.className = 'ovl';
+  box.hidden = true;
+  hint.className = 'ovhint';
+  box.append(cv, hint);
+  stage.appendChild(box);
+  ctl.innerHTML = `<div class="idseg c3" data-k="m"><button data-v="lado">Lado a lado</button><button data-v="enc">Encimadas</button><button data-v="cor">Cortina</button></div>
+    <label class="ovsl ovenc"><small>Foto nueva</small><input type="range" data-k="op" min="0" max="1" step="0.01" aria-label="Transparencia de la referencia"><small>Referencia</small></label>
+    <label class="chk ovenc"><input type="checkbox" data-k="dif"> Resaltar diferencias</label>
+    <label class="ovsl ovmv"><small>Tamaño</small><input type="range" data-k="z" min="0.7" max="1.4" step="0.01" aria-label="Tamaño de la referencia"></label>
+    <button class="lnk2 ovmv" data-k="rst">Restablecer posición</button>`;
+  const q = k => ctl.querySelector(`[data-k=${k}]`);
+  const draw = () => {
+    const ab = get(), vid = !!ab && ab.some(p => p.vid), on = OV.m !== 'lado' && !!ab && !vid;
+    if (on && ab[1].k !== OV.k) Object.assign(OV, { k: ab[1].k, x: 0, y: 0, z: 1 }); // otra referencia: empieza centrada
+    q('m').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === (vid ? 'lado' : OV.m));
+      b.disabled = vid && b.dataset.v !== 'lado';
+      b.title = b.disabled ? 'Con videos solo se compara lado a lado' : ''; });
+    q('op').value = OV.op;
+    q('dif').checked = OV.dif;
+    q('z').value = OV.z;
+    ctl.querySelectorAll('.ovenc').forEach(e => e.hidden = !on || OV.m !== 'enc');
+    ctl.querySelectorAll('.ovmv').forEach(e => e.hidden = !on);
+    box.hidden = !on;
+    if (!on) return;
+    const [A, B] = ab, r = box.getBoundingClientRect(), p = devicePixelRatio || 1, g = cv.getContext('2d');
+    cv.width = Math.round(r.width * p);
+    cv.height = Math.round(r.height * p);
+    g.setTransform(p, 0, 0, p, 0, 0);
+    const wh = P => [P.im.naturalWidth || P.im.width, P.im.naturalHeight || P.im.height], [aw, ah] = wh(A), [bw, bh] = wh(B);
+    const ka = Math.min(r.width / aw, r.height / ah), kb = aw * ka / bw * OV.z; // la referencia empieza del ancho de la foto nueva
+    const a = [(r.width - aw * ka) / 2, (r.height - ah * ka) / 2, ka], b = [(r.width - bw * kb) / 2 + OV.x, (r.height - bh * kb) / 2 + OV.y, kb], cx = r.width * OV.cut;
+    const pic = (P, [x, y, k], w, h) => { g.filter = P.f || 'none';
+      g.drawImage(P.im, x, y, w * k, h * k);
+      g.filter = 'none'; };
+    pic(A, a, aw, ah);
+    g.save();
+    if (OV.m === 'cor') { g.beginPath();
+      g.rect(cx, 0, r.width - cx, r.height);
+      g.clip(); }
+    else if (OV.dif) g.globalCompositeOperation = 'difference';
+    else g.globalAlpha = OV.op;
+    pic(B, b, bw, bh);
+    g.restore();
+    const lines = (trs, [x, y, k], col) => { g.strokeStyle = col;
+      g.lineWidth = 2;
+      for (const t of trs || []) { g.beginPath();
+        t.forEach(([u, v], i) => g[i ? 'lineTo' : 'moveTo'](x + u * k, y + v * k));
+        g.closePath();
+        g.stroke(); } };
+    lines(A.tr, a, '#ffd400');
+    lines(B.tr, b, '#b0a2ff');
+    if (OV.m === 'cor') { g.fillStyle = '#fff';
+      g.shadowColor = '#0008';
+      g.shadowBlur = 6;
+      g.fillRect(cx - 1, 0, 2, r.height);
+      g.beginPath();
+      g.arc(cx, r.height / 2, 16, 0, 7);
+      g.fill();
+      g.shadowBlur = 0;
+      g.fillStyle = '#1b1d1c';
+      g.font = '600 14px "Plus Jakarta Sans", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('‹ ›', cx, r.height / 2 + 1); }
+    hint.textContent = OV.m === 'cor' ? 'Arrastra la línea · arrastra fuera de ella para mover la referencia' : 'Arrastra para mover la referencia · rueda para tamaño';
+  };
+  cv.addEventListener('pointerdown', e => { e.preventDefault();
+    cv.setPointerCapture(e.pointerId);
+    const r = cv.getBoundingClientRect(), line = OV.m === 'cor' && Math.abs(e.clientX - r.left - r.width * OV.cut) < 22, x0 = e.clientX - OV.x, y0 = e.clientY - OV.y;
+    cv.onpointermove = m => { if (line) OV.cut = Math.max(0, Math.min(1, (m.clientX - r.left) / r.width));
+      else { OV.x = m.clientX - x0;
+        OV.y = m.clientY - y0; }
+      draw(); };
+    cv.onpointerup = () => { cv.onpointermove = null; }; });
+  cv.addEventListener('wheel', e => { e.preventDefault();
+    OV.z = Math.max(.7, Math.min(1.4, OV.z * (e.deltaY < 0 ? 1.03 : 1 / 1.03)));
+    draw(); }, { passive: false });
+  ctl.addEventListener('click', e => { const b = e.target.closest('[data-v],[data-k=rst]');
+    if (!b) return;
+    if (b.dataset.k === 'rst') Object.assign(OV, { x: 0, y: 0, z: 1 });
+    else { OV.m = b.dataset.v;
+      sv('bt_ovm', OV.m); }
+    draw(); });
+  ctl.addEventListener('input', e => { const k = e.target.dataset.k;
+    if (k === 'dif') OV.dif = e.target.checked;
+    else if (k === 'op' || k === 'z') OV[k] = +e.target.value;
+    draw(); });
+  return draw;
+}
+IDV.ov = ovView($('#idv_stage'), $('#idv_ovc'), () => { const l = $('#idv_l img'), r = $('#idv_r img'), ri = $('#idv_r')._item;
+  if (!IDV.cmp || IDV.mos || !ri || !l.naturalWidth || !r.naturalWidth || !r.getAttribute('src')) return null;
+  const f = s => `brightness(${3 ** $('#idv_' + s + 'b').value}) contrast(${$('#idv_' + s + 'c').value})`;
+  return [{ im: l, tr: IDV.eye && IDV.o.tr, f: f('l'), vid: isVideo(IDV.it.name) }, { im: r, tr: IDV.eye && (sideObs('r') || {}).tr, f: f('r'), k: r.src, vid: isVideo(ri.name) }]; });
+CMP.ov = ovView($('#cmpdlg .idstage'), $('#cmp_ovc'), () => CMP.mode !== 1 || !CMP.l || !CMP.l.img || !CMP.r.img || !CMP.pa || !CMP.pb ? null
+  : [{ im: CMP.l.img, tr: CMP.l.eye && CMP.l.tr, vid: isVideo(CMP.pa.it.name) }, { im: CMP.r.img, tr: CMP.r.eye && CMP.r.tr, k: CMP.r.img, vid: isVideo(CMP.pb.it.name) }]);
+addEventListener('resize', () => { if (!$('#cmpdlg').hidden) CMP.ov(); });
+
+/* ---------- 1.4.61: marcas rápidas de cada individuo (cicatriz, oreja con muesca…): en la ficha, en el catálogo y para filtrar ----------
+   rec.mq = { clave: lado } (lado: '' sin lado, I, D o A). La lista de marcas es del proyecto: va en el catálogo (tiposMarca). */
+const MQDEF = [{ k: 'cic', n: 'Cicatriz', l: 1 }, { k: 'ore', n: 'Oreja con muesca', l: 1 }, { k: 'col', n: 'Cola corta o cortada' }, { k: 'car', n: 'Marca en la cara' }, { k: 'coj', n: 'Cojea' }, { k: 'ojo', n: 'Ojo nublado', l: 1 }];
+const MQL = { I: 'izq.', D: 'der.', A: 'ambos lados' }, MQF = new Set(); // MQF: marcas elegidas en el filtro (catálogo y candidatos)
+const mqTypes = () => S.ind.mqt || MQDEF;
+const mqOf = id => (S.ind.list[id] && S.ind.list[id].mq) || {};
+const mqText = rec => mqTypes().filter(t => rec.mq && t.k in rec.mq).map(t => t.n + (rec.mq[t.k] ? ' ' + MQL[rec.mq[t.k]] : '')).join(' · ');
+const mqHas = id => [...MQF].every(k => k in mqOf(id));
+function mqChips(ids) { // fila «Filtrar por marcas»: cada marca con cuántos individuos la tienen (las que nadie tiene no salen)
+  const ts = mqTypes().map(t => [t, ids.filter(id => t.k in mqOf(id)).length]).filter(([t, n]) => n || MQF.has(t.k));
+  if (!ts.length) return '';
+  return `<div class="mqchips"><span class="mqh">Filtrar por marcas</span>${ts.map(([t, n]) => `<button data-mq="${esc(t.k)}" class="${MQF.has(t.k) ? 'on' : ''}">${esc(t.n)} <b>${n}</b></button>`).join('')}${MQF.size ? '<button class="lnk2" data-mqx>Quitar filtro</button>' : ''}</div>`; }
+function mqWire(box, redo) {
+  box.querySelectorAll('[data-mq]').forEach(b => b.onclick = e => { e.stopPropagation();
+    if (MQF.has(b.dataset.mq)) MQF.delete(b.dataset.mq);
+    else MQF.add(b.dataset.mq);
+    redo(); });
+  box.querySelectorAll('[data-mqx]').forEach(b => b.onclick = e => { e.stopPropagation();
+    MQF.clear();
+    redo(); }); }
+function mqSave(f) { const l = mqTypes().map(t => ({ ...t }));
+  f(l);
+  S.ind.mqt = l;
+  indTouch();
+  saveReg();
+  renderMqSet();
+  if (!$('#pind').hidden) renderIndPane(); }
+function mqAdd(n) { n = (n || '').trim();
+  if (!n) return null;
+  const k = 'm' + Date.now().toString(36);
+  mqSave(l => l.push({ k, n, ...(/oreja|ojo|cicatriz|pata|mano/i.test(n) ? { l: 1 } : {}) }));
+  return k; }
+function renderMqSet() { // Ajustes › Clasificar › Individuos: cambiar el nombre, quitar o agregar marcas
+  const box = $('#mqset');
+  if (!box) return;
+  box.textContent = '';
+  mqTypes().forEach((t, i) => { const s = document.createElement('span');
+    s.className = 'mqt';
+    s.innerHTML = `<input aria-label="Nombre de la marca"><button title="Quitar esta marca" aria-label="Quitar esta marca">×</button>`;
+    const inp = s.querySelector('input');
+    inp.value = t.n;
+    inp.size = Math.max(6, t.n.length);
+    inp.onchange = () => { const v = inp.value.trim();
+      if (v) mqSave(l => { l[i].n = v; });
+      else inp.value = t.n; };
+    s.querySelector('button').onclick = () => { const n = Object.keys(S.ind.list).filter(id => t.k in mqOf(id)).length;
+      if (n && !confirm(`${n} individuo(s) tienen «${t.n}». ¿Quitarla de la lista? Ya no se verá en sus fichas.`)) return;
+      MQF.delete(t.k);
+      mqSave(l => { l.splice(i, 1); }); };
+    box.appendChild(s); });
+  const add = document.createElement('button');
+  add.className = 'lnk2';
+  add.textContent = '+ Marca';
+  add.onclick = () => mqAdd(prompt('Nombre de la marca nueva:'));
+  box.appendChild(add); }
+function mqFicha(id, box) { // sección «Marcas» de la ficha
+  const rec = S.ind.list[id], m = { ...(rec.mq || {}) }, SIDE = { '': 'Lado', I: 'Izq.', D: 'Der.', A: 'Ambos' };
+  box.innerHTML = '<span class="mqh">Marcas</span>' + mqTypes().map(t => `<div class="mqrow"><label class="chk"><input type="checkbox" data-mk="${esc(t.k)}"${t.k in m ? ' checked' : ''}> ${esc(t.n)}</label>${t.l && t.k in m ? `<select data-ms="${esc(t.k)}" aria-label="Lado de ${esc(t.n)}">${Object.entries(SIDE).map(([v, n]) => `<option value="${v}"${m[t.k] === v ? ' selected' : ''}>${n}</option>`).join('')}</select>` : ''}</div>`).join('') + '<button class="lnk2" data-mqadd>+ Otra marca</button>';
+  const done = () => { if (Object.keys(m).length) rec.mq = m;
+    else delete rec.mq;
+    indTouch();
+    saveReg();
+    mqFicha(id, box);
+    if (!$('#pind').hidden) renderIndPane(); };
+  box.querySelectorAll('[data-mk]').forEach(c => c.onchange = () => { if (c.checked) m[c.dataset.mk] = '';
+    else delete m[c.dataset.mk];
+    done(); });
+  box.querySelectorAll('[data-ms]').forEach(s => s.onchange = () => { m[s.dataset.ms] = s.value;
+    done(); });
+  box.querySelector('[data-mqadd]').onclick = () => { const k = mqAdd(prompt('Nombre de la marca (se agrega a la lista de este proyecto):'));
+    if (k) { m[k] = '';
+      done(); } };
+}
+
+/* ---------- 1.4.61: Resumen › Historial de capturas: individuos × ocasiones (1 lo fotografió alguna cámara elegida, 0 no, – ninguna funcionó) ---------- */
+const CAP = { occ: +ls('bt_capocc', 7), sp: '', a: '', b: '', st: null };
+function capSummaryHtml() {
+  const sps = [...new Set(Object.values(S.ind.list).map(r => r.sp).filter(Boolean))].sort();
+  const tip = 'En qué ocasiones (periodos de días) se fotografió cada individuo, para captura-recaptura';
+  if (!sps.length) return xsec('ss-cap', 'Historial de capturas', tip, '<p class="hint tiny">Todavía no hay individuos en el catálogo.</p>');
+  if (!sps.includes(CAP.sp)) CAP.sp = sps.find(c => norm(c).includes('jaguar')) || sps[0];
+  const rs = sumData.stations.map(s => sumData.td[s]).filter(t => t.start);
+  if (CAP.key !== sumData.stations.join('|')) { CAP.key = sumData.stations.join('|'); CAP.a = ''; CAP.st = null; } // otro proyecto: su periodo
+  if (!CAP.a && rs.length) { CAP.a = rs.map(t => t.start).sort()[0];
+    CAP.b = rs.map(t => t.end).sort().at(-1); }
+  return xsec('ss-cap', 'Historial de capturas', tip, `<div class="capctl noprint">
+    <label class="sm">Especie <select id="cap_sp">${sps.map(c => `<option${c === CAP.sp ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label class="sm">Periodo <input type="date" id="cap_a" value="${CAP.a}"> a <input type="date" id="cap_b" value="${CAP.b}"></label>
+    <span class="sm capocc">Ocasión de <span class="seg" id="cap_occ">${[1, 5, 7, 10, 14].map(n => `<button data-v="${n}">${n === 1 ? '1 día' : n}</button>`).join('')}</span><input type="number" id="cap_n" min="1" max="365" aria-label="Días por ocasión"> días</span>
+    <div class="capst"><span class="sm">Estaciones</span><span class="chips" id="cap_st"></span></div></div><div id="cap_out"></div>`);
+}
+function capCalc() { // matriz de la especie, periodo, ocasión y estaciones elegidos
+  const occ = Math.max(1, CAP.occ | 0), a = Date.parse(CAP.a), b = Date.parse(CAP.b), sts = sumData.stations.filter(s => !CAP.st || CAP.st.has(s));
+  if (!(b >= a)) return null;
+  const n = Math.ceil((Math.round((b - a) / DAY) + 1) / occ), day = (k, j) => a + (k * occ + j) * DAY;
+  const work = sts.map(s => { const t = trapDays(s); return { s, a: Date.parse(t.start), b: Date.parse(t.end), dn: downSet(s) }; });
+  const ok = (w, t) => t >= w.a && t <= w.b && !w.dn.has(isoDay(t));
+  const use = work.map(w => [...Array(n)].map((_, k) => [...Array(occ)].some((_, j) => day(k, j) <= b && ok(w, day(k, j))) ? 1 : 0)); // usage de cada estación por ocasión
+  const op = [...Array(n)].map((_, k) => use.some(u => u[k]));
+  const ph = [], gap = (S.burst || 10) * 1000;
+  for (const it of sumData.its) { const o = it.obs && it.obs[CAP.sp];
+    if (!o || !o.id || !S.ind.list[o.id] || !hasCat(it, CAP.sp) || !goodTs(it) || suspect(it) || !sts.includes(station(it))) continue;
+    const t = fixTs(it), d = Date.parse(ymd(t)), k = Math.floor((d - a) / DAY / occ);
+    if (d < a || d > b) continue;
+    ph.push({ id: o.id, s: station(it), t, k, cam: it.src ? it.src.label : '', cut: S.split.has(skey(it)) }); }
+  ph.sort((x, y) => x.t - y.t);
+  const M = {}, last = {};
+  for (const p of ph) { const m = M[p.id] = M[p.id] || { c: [...Array(n)].map(() => []), f: 0 }, kk = p.id + '|' + p.cam;
+    if (p.cut || last[kk] == null || p.t - last[kk] > gap) { m.f++; m.c[p.k].push(p); } // una ráfaga cuenta una vez
+    last[kk] = p.t; }
+  const ids = Object.keys(M).sort();
+  return { n, occ, a, b, day, ids, M, op, sts, use };
+}
+function capRender() {
+  $('#cap_occ').querySelectorAll('button').forEach(x => x.classList.toggle('on', +x.dataset.v === CAP.occ));
+  $('#cap_n').value = CAP.occ;
+  $('#cap_st').innerHTML = `<button data-s="" class="${CAP.st ? '' : 'on'}">Todas</button>` + sumData.stations.map(s => `<button data-s="${esc(s)}" class="${CAP.st && CAP.st.has(s) ? 'on' : ''}">${esc(s)}</button>`).join('');
+  const R = capCalc(), out = $('#cap_out');
+  if (!R) { out.innerHTML = '<p class="hint tiny">Elige un periodo válido.</p>'; return; }
+  const { n, ids, M, op, day, b } = R, occN = id => M[id].c.filter(x => x.length).length;
+  const rng = k => `${isoDay(day(k, 0))} – ${isoDay(Math.min(b, day(k, R.occ - 1)))}`, hm = t => new Date(t).toTimeString().slice(0, 5);
+  const C = ids.reduce((s, id) => s + occN(id), 0), rec = ids.filter(id => occN(id) >= 2).length;
+  if (!ids.length) { out.innerHTML = `<p class="hint tiny">Ningún individuo de ${esc(CAP.sp)} tiene fotos con fecha en este periodo y estaciones.</p>`; return; }
+  out.innerHTML = `<p class="capsum"><b>${ids.length}</b> individuo${ids.length === 1 ? '' : 's'} · ${n} ocasion${n === 1 ? '' : 'es'} de ${R.occ} día${R.occ === 1 ? '' : 's'} · <b>${C}</b> captura${C === 1 ? '' : 's'} · <b>${rec}</b> recapturado${rec === 1 ? '' : 's'}</p>
+    <div class="tw"><table class="st captab"><thead><tr><th>Individuo</th>${[...Array(n)].map((_, k) => `<th title="${rng(k)}">${k + 1}</th>`).join('')}<th>Ocas.</th><th>Fotos</th></tr></thead><tbody>`
+    + ids.map(id => { const r = S.ind.list[id];
+      return `<tr><td><b>${esc(id)}</b>${r.nombre ? ` <small class="mu">${esc(r.nombre)}</small>` : ''}</td>${M[id].c.map((x, k) => x.length ? `<td class="c1" title="${esc(x.map(p => `${p.s} · ${ymd(p.t)} ${hm(p.t)}`).join('\n'))}"><i></i></td>` : op[k] ? '<td class="c0">0</td>' : '<td class="cx" title="Ninguna cámara elegida funcionó">–</td>').join('')}<td>${occN(id)}</td><td>${M[id].f}</td></tr>`; }).join('')
+    + `<tr class="tot"><td>Individuos</td>${[...Array(n)].map((_, k) => `<td>${op[k] ? ids.filter(id => M[id].c[k].length).length : '–'}</td>`).join('')}<td></td><td></td></tr></tbody></table></div>
+    <p class="capx noprint"><button class="lnk2" id="cap_csv">CSV 0/1</button><button class="lnk2" id="cap_inp">CAPTURE / MARK (.inp)</button><button class="lnk2" id="cap_secr">secr: capturas + trampas</button></p>
+    <p class="hint tiny">Fotos: una ráfaga cuenta una vez. Pasa el ratón sobre un círculo para ver dónde y cuándo se fotografió.</p>`;
+  const row01 = id => M[id].c.map(x => x.length ? 1 : 0), name = `${depId(CAP.sp)}_${CAP.a}_${CAP.b}_${R.occ}d`;
+  $('#cap_csv').onclick = () => download(new Blob([plainCsv([['individuo', ...[...Array(n)].map((_, k) => 'oc' + (k + 1))], ...ids.map(id => [id, ...row01(id)])])], { type: 'text/csv;charset=utf-8' }), `historial_${name}.csv`);
+  $('#cap_inp').onclick = () => download(new Blob([ids.map(id => `/* ${(id + (S.ind.list[id].nombre ? ' ' + S.ind.list[id].nombre : '')).replace(/\*\//g, '')} */ ${row01(id).join('')} 1;`).join('\n') + '\n'], { type: 'text/plain' }), `historial_${name}.inp`);
+  $('#cap_secr').onclick = () => { const ses = depId(CAP.sp) + '_' + CAP.a.slice(0, 4), seen = new Set(), caps = ['# Session ID Occasion Detector'], traps = ['# Detector X Y usage   (X = longitud, Y = latitud de la estación; usage: 1 = funcionó en esa ocasión, 0 = no)'];
+    for (const id of ids) M[id].c.forEach((x, k) => x.forEach(p => { const key = id + '|' + k + '|' + p.s;
+      if (!seen.has(key)) { seen.add(key);
+        caps.push(`${ses} ${depId(id)} ${k + 1} ${depId(p.s)}`); } }));
+    const sin = [];
+    R.sts.forEach((s, i) => { const st = S.stations[s] || {};
+      if (st.lat === '' || st.lat == null || st.lon === '' || st.lon == null) { sin.push(s); return; }
+      traps.push(`${depId(s)} ${st.lon} ${st.lat} ${R.use[i].join('')}`); });
+    download(zipStore([['capturas.txt', caps.join('\n') + '\n'], ['trampas.txt', traps.join('\n') + '\n']]), `secr_${name}.zip`);
+    if (sin.length) toast(`Sin coordenadas (no van en trampas.txt): ${sin.join(', ')}.`, 6000); };
+}
+function capBind() {
+  $('#cap_sp').onchange = e => { CAP.sp = e.target.value; capRender(); };
+  $('#cap_a').onchange = e => { CAP.a = e.target.value; capRender(); };
+  $('#cap_b').onchange = e => { CAP.b = e.target.value; capRender(); };
+  $('#cap_occ').onclick = e => { const x = e.target.closest('button');
+    if (x) { CAP.occ = +x.dataset.v;
+      sv('bt_capocc', CAP.occ);
+      capRender(); } };
+  $('#cap_n').onchange = e => { CAP.occ = Math.max(1, Math.min(365, +e.target.value | 0 || 1));
+    sv('bt_capocc', CAP.occ);
+    capRender(); };
+  $('#cap_st').onclick = e => { const x = e.target.closest('button');
+    if (!x) return;
+    const s = x.dataset.s;
+    if (!s) CAP.st = null;
+    else { CAP.st = CAP.st || new Set();
+      if (CAP.st.has(s)) CAP.st.delete(s);
+      else CAP.st.add(s);
+      if (!CAP.st.size || CAP.st.size === sumData.stations.length) CAP.st = null; }
+    capRender(); };
+  capRender();
+}
+
 /* ---------- Prueba (index.html#test): además de mover y devolver una foto falsa, revisa los cálculos nuevos ---------- */
 async function selfCheck13() {
   const fail = [];
@@ -2120,6 +2410,7 @@ async function selfCheck13() {
   if (t.days !== 20 || t.down !== 10) fail.push(`días-trampa con 10 días sin funcionar: ${t.days} (esperado 20)`);
   delete S.stations[k];
   if (newIndId('Jaguar').slice(0, 4) !== 'JAG-') fail.push('código de individuo');
+  if (!S.ind.mqt && mqText({ mq: { cic: 'I', coj: '' } }) !== 'Cicatriz izq. · Cojea') fail.push('marcas rápidas: texto'); // 1.4.61
   { const z2 = await readZipBin(await zipStore([['x.bin', new Uint8Array([0, 255, 7])], ['a.txt', 'ñ']]).arrayBuffer());
     if (!z2['x.bin'] || z2['x.bin'].join() !== '0,255,7' || new TextDecoder().decode(z2['a.txt']) !== 'ñ') fail.push('paquete de individuos: imagen dentro del .zip'); } // 1.4.15
   { const t = trSmooth([[0, 0], [10, 0], [10, 10], [0, 10]]), b = trBox(t);

@@ -1330,3 +1330,50 @@ html,body{overscroll-behavior:none}
 /* 1.4.54: video del candidato a la derecha */
 #idv_r video.rvid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #idv_r:not(.rvon) .idtools [data-t=img],#idv_r.rvon .idtools button:not([data-t=img]),#idv_r.rvon .idtools .tsep{display:none}
+/* 1.4.61: comparar encimadas o con cortina */
+.ovl{position:absolute;inset:0;z-index:2;background:var(--vbg)}
+.ovl canvas{display:block;width:100%;height:100%;cursor:move;touch-action:none}
+.ovhint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:4px 12px;border-radius:99px;background:#000a;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
+.ovctl{display:flex;flex-direction:column;gap:8px}
+.ovctl .idseg{margin-bottom:0}
+.ovctl [hidden]{display:none!important}
+.ovsl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mu)}
+.ovsl input{flex:1;min-width:0}
+.ovctl .lnk2{align-self:flex-start}
+#cmp_ovc{margin:2px 0 12px}
+/* 1.4.61: marcas rápidas */
+.mqchips{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:4px 0 10px}
+.mqh{width:100%;font-size:11px;color:var(--fa)}
+.mqchips button:not(.lnk2){border:0;border-radius:99px;padding:3px 10px;font-size:12px;background:var(--pn2);color:var(--tx)}
+.mqchips button.on{background:var(--act);color:var(--ac);font-weight:600}
+.mqchips button b{font-weight:400;color:var(--fa);margin-left:2px}
+.mqchips button.on b{color:var(--ac)}
+.mqoff{margin:8px 0 2px 10px;font-size:11px;color:var(--fa)}
+.mqdim{opacity:.45}
+#indbody .cat .cn .mqtx{display:block;font-size:11px;color:var(--fa);margin-top:-1px;overflow:hidden;text-overflow:ellipsis}
+.mqf{display:flex;flex-direction:column;gap:2px;margin:6px 0 10px}
+.mqf .mqh{margin-bottom:2px}
+.mqrow{display:flex;align-items:center;gap:8px;min-height:28px}
+#ficform .mqrow select{height:30px;padding:0 30px 0 10px;font-size:12px;width:auto;background-position:right 8px center}
+#ficform .mqrow label{font-weight:400}
+.mqf .lnk2{align-self:flex-start;margin-top:4px}
+.mqset{align-items:center}
+.mqt{display:inline-flex;align-items:center;border-radius:99px;background:var(--pn2);padding:0 4px 0 12px}
+.mqt input{border:0;background:none;padding:6px 0;font-size:13px;color:var(--tx);width:auto;min-width:0}
+.mqt button{border:0;background:none;color:var(--fa);font-size:15px;padding:2px 6px;border-radius:99px}
+.mqt button:hover{color:var(--danger)}
+/* 1.4.61: historial de capturas */
+.capctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin-bottom:14px}
+.capctl input[type=date]{width:auto}
+.capocc{display:flex;align-items:center;gap:8px}
+.capocc input{width:58px}
+.capst{display:flex;align-items:center;gap:10px;width:100%}
+.capst .chips{margin:0}
+.capst .chips button{padding:4px 12px;font-size:12px}
+.capsum{margin:0 0 10px;font-size:14px}
+.captab th,.captab td{text-align:center;padding:4px 6px;font-variant-numeric:tabular-nums}
+.captab td:first-child,.captab th:first-child{text-align:left;white-space:nowrap}
+.captab .c1 i{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--ac);vertical-align:middle}
+.captab .c0{color:var(--fa);opacity:.45}
+.captab .cx{color:var(--fa)}
+.capx{display:flex;gap:18px;margin:12px 0 4px}
