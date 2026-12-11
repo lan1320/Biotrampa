@@ -332,7 +332,7 @@ function layoutId() { // cada foto cabe completa en su recuadro, con su propio z
     const k = Math.min(bw / W, bh / H), cx = W / 2, cy = H / 2;
     Object.assign(inn.style, { width: W * k + 'px', height: H * k + 'px', left: bw / 2 - cx * k + 'px', top: bh / 2 - cy * k + 'px', transformOrigin: `${cx * k}px ${cy * k}px`, transform: `translate(${V.x}px,${V.y}px) scale(${V.z})` });
     inn.querySelector('svg').setAttribute('viewBox', `0 0 ${W} ${H}`);
-    for (const m of box.querySelectorAll('img,video')) m.style.filter = `brightness(${$('#idv_' + side + 'b').value}) contrast(${$('#idv_' + side + 'c').value})`; }
+    for (const m of box.querySelectorAll('img,video')) m.style.filter = `brightness(${3 ** $('#idv_' + side + 'b').value}) contrast(${$('#idv_' + side + 'c').value})`; }
   const st = $('#idv').style; st.setProperty('--trc', TRC[+ls('bt_trc', 0)] || TRC[0]); st.setProperty('--trw', $('#idv_trw').value);
 }
 const trPath = pts => 'M' + pts.map(p => p[0] + ' ' + p[1]).join('L') + 'Z';

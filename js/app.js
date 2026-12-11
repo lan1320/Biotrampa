@@ -2009,7 +2009,7 @@ async function show(it) {
     V.x = V.y = 0;
     const vk = S.vkeep[station(it)];
     if (vk) { V.b = vk[0];
-      V.c = vk[1]; } else if (prevSt && S.vkeep[prevSt]) { V.b = V.c = 1; } $('#bri').value = V.b;
+      V.c = vk[1]; } else if (prevSt && S.vkeep[prevSt]) { V.b = V.c = 1; } $('#bri').value = briPos(V.b);
     $('#con').value = V.c;
     $('#vkeep').checked = !!vk;
     applyV();
@@ -2733,9 +2733,11 @@ big.onpointermove = e => { if (drag && !(e.buttons & 1)) { drag = null;
 big.onpointerup = big.onpointercancel = () => { drag = null; applyV(); };
 big.ondblclick = e => { if (V.z > 1) zoomTo(1, 0, 0); else { const [cx, cy] = rel(e); zoomTo(3, cx, cy); } };
 $('#zin').onclick = () => zoomTo(V.z * 1.3, 0, 0); $('#zout').onclick = () => zoomTo(V.z / 1.3, 0, 0);
-$('#bri').oninput = e => { V.b = +e.target.value; applyV(); }; $('#con').oninput = e => { V.c = +e.target.value; applyV(); };
+// 1.4.60: el control de brillo va de -1 a 1 (normal al centro) y el brillo real es 3^valor: de 1/3 a 3
+function briPos(b) { return Math.log(b) / Math.log(3); }
+$('#bri').oninput = e => { V.b = +(3 ** e.target.value).toFixed(2); applyV(); }; $('#con').oninput = e => { V.c = +e.target.value; applyV(); };
 $('#bri').onchange = $('#con').onchange = e => { e.target.blur(); keepV(); };
-$('#vreset').onclick = () => { V.b = V.c = 1; $('#bri').value = $('#con').value = 1; zoomTo(1, 0, 0); keepV(); };
+$('#vreset').onclick = () => { V.b = V.c = 1; $('#bri').value = 0; $('#con').value = 1; zoomTo(1, 0, 0); keepV(); };
 // Recordar brillo y contraste por estación (las fotos infrarrojas de una cámara suelen necesitar el mismo ajuste)
 function keepV() { if (!S.cur || !($('#vkeep').checked || ls('bt_vkeepall', false))) return;
   S.vkeep[station(S.cur)] = [V.b, V.c];
@@ -2763,7 +2765,7 @@ $('#vauto').onclick = () => { const im = $('#big'); if (im.hidden || !im.natural
     V.b = +Math.max(0.5, Math.min(3, 0.45 / Math.max(0.05, m))).toFixed(2);
     V.c = +Math.max(1, Math.min(1.8, 0.2 / Math.max(0.05, sd))).toFixed(2);
     if (V.c < 1) V.c = 1;
-    $('#bri').value = V.b;
+    $('#bri').value = briPos(V.b);
     $('#con').value = V.c;
     applyV();
     keepV();
